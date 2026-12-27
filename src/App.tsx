@@ -587,9 +587,17 @@ function TurnosWorkspace() {
     return err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
   };
 
+  const isEmbeddedInIframe = (): boolean => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  };
+
   const handleSignIn = async (forceRedirect = false) => {
     setAuthError(null);
-    const inIframe = window.self !== window.top;
+    const inIframe = isEmbeddedInIframe();
     if (forceRedirect && !inIframe) {
       await signInWithRedirect(auth, googleProvider);
       return;
@@ -613,7 +621,7 @@ function TurnosWorkspace() {
 
   const handleSwitchAccount = async () => {
     setAuthError(null);
-    const inIframe = window.self !== window.top;
+    const inIframe = isEmbeddedInIframe();
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -2220,7 +2228,7 @@ function TurnosWorkspace() {
               </div>
             )}
 
-            {window.self === window.top && (
+            {!isEmbeddedInIframe() && (
               <button
                 type="button"
                 onClick={() => void handleSignIn(true)}
