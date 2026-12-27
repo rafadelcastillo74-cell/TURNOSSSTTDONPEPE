@@ -723,15 +723,23 @@ function TurnosWorkspace() {
     queuePublicSync({ full: true });
   };
 
+  const getAppBaseUrl = () => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = '';
+    return url;
+  };
+
   const handleCopyShareLink = async () => {
-    await navigator.clipboard.writeText(window.location.origin);
+    await navigator.clipboard.writeText(getAppBaseUrl().toString());
     setCopiedShareLink(true);
     setTimeout(() => setCopiedShareLink(false), 2500);
   };
 
   const handleCopyWorkerLink = async () => {
-    const url = `${window.location.origin}/?modo=trabajador`;
-    await navigator.clipboard.writeText(url);
+    const url = getAppBaseUrl();
+    url.searchParams.set('modo', 'trabajador');
+    await navigator.clipboard.writeText(url.toString());
     setCopiedWorkerLink(true);
     setTimeout(() => setCopiedWorkerLink(false), 2500);
   };
