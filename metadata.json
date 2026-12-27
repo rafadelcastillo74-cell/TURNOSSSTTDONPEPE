@@ -1,0 +1,6 @@
+{
+  "name": "TurnosPro — Cuadrante Semanal",
+  "description": "Gestor inteligente de cuadrantes y turnos semanales (mañana, tarde, noche y personalizados) conectado con Firebase y editable de forma táctil.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
