@@ -1926,11 +1926,123 @@ function TurnosWorkspace() {
         </main>
       ) : !user && workerMode ? (
         <main
-          className={`flex-1 w-full mx-auto px-4 sm:px-6 py-6 space-y-5 ${
+          className={`flex-1 w-full mx-auto px-4 sm:px-6 py-3 space-y-3 ${
             calendarScope === 'mes' ? 'max-w-[1640px]' : 'max-w-[1360px]'
           }`}
         >
-          {/* Read-Only Worker Top Info & Team Bar */}
+          {/* Navigation bar + schedule placed immediately at the very top */}
+          {renderScheduleNavBar(true)}
+
+          {workerBoardError && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
+              <span>{workerBoardError}</span>
+              <button
+                type="button"
+                onClick={() => void handleSignIn(false)}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 shrink-0"
+              >
+                Entrar como administrador
+              </button>
+            </div>
+          )}
+
+          {loadingWorkerBoard && teams.length === 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
+              Cargando cuadrante publicado...
+            </div>
+          )}
+
+          {calendarScope === 'mes' ? (
+            <div className="space-y-8">
+              {teamsToRenderInMap.map((team) => {
+                const ws = workspacesByTeam[team.id] ?? createEmptyWorkspace(team);
+                return (
+                  <MonthlyCalendarView
+                    key={team.id}
+                    teamId={team.id}
+                    teamName={team.name}
+                    year={monthYear.year}
+                    activeMonthIndex0={monthYear.month}
+                    monthLabel={monthLabel}
+                    monthRows={monthRows}
+                    baseShiftTypes={ws.shiftTypes}
+                    schedules={ws.schedules}
+                    teamMembers={ws.teamMembers}
+                    entriesByWeekId={monthEntriesByTeam[team.id] ?? {}}
+                    loading={loadingWorkerBoard}
+                    readOnly
+                    onActiveMonthChange={(y, m) => setMonthYear({ year: y, month: m })}
+                    onOpenWeek={(wsMonday) => {
+                      handleSelectWeekStart(wsMonday);
+                      setCalendarScope('semana');
+                    }}
+                    onSetMemberDayInWeek={async () => {}}
+                    onDeleteEntryFromWeek={async () => {}}
+                    onPrintMonthPdf={() => handlePrintMonthPdf([team])}
+                    onSelectMemberStats={(member) => handleOpenMemberStats(team.id, member.id)}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-8">
+              {teamsToRenderInMap.map((team, idx) => {
+                const ws = workspacesByTeam[team.id] ?? createEmptyWorkspace(team);
+                const teamSched = ws.schedules.find((s) => s.id === activeWeekId) ?? null;
+                const teamEffectiveShifts = applyShiftOverrides(
+                  ws.shiftTypes,
+                  teamSched?.shiftOverrides
+                );
+                return (
+                  <section
+                    key={team.id}
+                    className="space-y-3 pt-2 border-t first:border-t-0 border-slate-200"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-5 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-mono-tabular text-slate-400">#{idx + 1}</span>
+                        <h2 className="text-base font-bold text-slate-900 font-display">{team.name}</h2>
+                        {team.description && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <span className="text-xs text-slate-500">{team.description}</span>
+                          </>
+                        )}
+                        <span className="text-slate-300">·</span>
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          {ws.teamMembers.filter((m) => m.active).length} personas
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPlanningText(team.id)}
+                        className="px-2.5 py-1 text-xs font-medium border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3 text-slate-400" />
+                        <span>{copiedPlanningKey === team.id ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    </div>
+
+                    <ScheduleGrid
+                      teamId={team.id}
+                      weekStart={weekStart}
+                      shiftTypes={teamEffectiveShifts}
+                      teamMembers={ws.teamMembers}
+                      entries={ws.entries}
+                      loading={loadingWorkerBoard}
+                      readOnly
+                      onSetMemberDayShift={async () => {}}
+                      onMoveEntry={async () => {}}
+                      onDeleteEntry={async () => {}}
+                      onSelectMemberStats={(member) => handleOpenMemberStats(team.id, member.id)}
+                    />
+                  </section>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Read-Only Worker Info, Teams & Actions Bar below the schedule */}
           <div className="bg-white border border-slate-200 rounded-xl px-5 py-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2042,118 +2154,6 @@ function TurnosWorkspace() {
               </div>
             </div>
           </div>
-
-          {workerBoardError && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
-              <span>{workerBoardError}</span>
-              <button
-                type="button"
-                onClick={() => void handleSignIn(false)}
-                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 shrink-0"
-              >
-                Entrar como administrador
-              </button>
-            </div>
-          )}
-
-          {loadingWorkerBoard && teams.length === 0 && (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-              Cargando cuadrante publicado...
-            </div>
-          )}
-
-          {/* Navigation bar positioned immediately above the cuadrante */}
-          {renderScheduleNavBar(true)}
-
-          {calendarScope === 'mes' ? (
-            <div className="space-y-8">
-              {teamsToRenderInMap.map((team) => {
-                const ws = workspacesByTeam[team.id] ?? createEmptyWorkspace(team);
-                return (
-                  <MonthlyCalendarView
-                    key={team.id}
-                    teamId={team.id}
-                    teamName={team.name}
-                    year={monthYear.year}
-                    activeMonthIndex0={monthYear.month}
-                    monthLabel={monthLabel}
-                    monthRows={monthRows}
-                    baseShiftTypes={ws.shiftTypes}
-                    schedules={ws.schedules}
-                    teamMembers={ws.teamMembers}
-                    entriesByWeekId={monthEntriesByTeam[team.id] ?? {}}
-                    loading={loadingWorkerBoard}
-                    readOnly
-                    onActiveMonthChange={(y, m) => setMonthYear({ year: y, month: m })}
-                    onOpenWeek={(wsMonday) => {
-                      handleSelectWeekStart(wsMonday);
-                      setCalendarScope('semana');
-                    }}
-                    onSetMemberDayInWeek={async () => {}}
-                    onDeleteEntryFromWeek={async () => {}}
-                    onPrintMonthPdf={() => handlePrintMonthPdf([team])}
-                    onSelectMemberStats={(member) => handleOpenMemberStats(team.id, member.id)}
-                  />
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-8">
-              {teamsToRenderInMap.map((team, idx) => {
-                const ws = workspacesByTeam[team.id] ?? createEmptyWorkspace(team);
-                const teamSched = ws.schedules.find((s) => s.id === activeWeekId) ?? null;
-                const teamEffectiveShifts = applyShiftOverrides(
-                  ws.shiftTypes,
-                  teamSched?.shiftOverrides
-                );
-                return (
-                  <section
-                    key={team.id}
-                    className="space-y-3 pt-2 border-t first:border-t-0 border-slate-200"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-5 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-mono-tabular text-slate-400">#{idx + 1}</span>
-                        <h2 className="text-base font-bold text-slate-900 font-display">{team.name}</h2>
-                        {team.description && (
-                          <>
-                            <span className="text-slate-300">·</span>
-                            <span className="text-xs text-slate-500">{team.description}</span>
-                          </>
-                        )}
-                        <span className="text-slate-300">·</span>
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          {ws.teamMembers.filter((m) => m.active).length} personas
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPlanningText(team.id)}
-                        className="px-2.5 py-1 text-xs font-medium border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 flex items-center gap-1"
-                      >
-                        <Copy className="w-3 h-3 text-slate-400" />
-                        <span>{copiedPlanningKey === team.id ? 'Copiado' : 'Copiar'}</span>
-                      </button>
-                    </div>
-
-                    <ScheduleGrid
-                      teamId={team.id}
-                      weekStart={weekStart}
-                      shiftTypes={teamEffectiveShifts}
-                      teamMembers={ws.teamMembers}
-                      entries={ws.entries}
-                      loading={loadingWorkerBoard}
-                      readOnly
-                      onSetMemberDayShift={async () => {}}
-                      onMoveEntry={async () => {}}
-                      onDeleteEntry={async () => {}}
-                      onSelectMemberStats={(member) => handleOpenMemberStats(team.id, member.id)}
-                    />
-                  </section>
-                );
-              })}
-            </div>
-          )}
         </main>
       ) : !user ? (
         <main className="flex-1 flex items-center justify-center p-6">
@@ -2233,7 +2233,9 @@ function TurnosWorkspace() {
         </main>
       ) : (
         <main
-          className={`flex-1 w-full mx-auto px-4 sm:px-6 py-6 space-y-5 ${
+          className={`flex-1 w-full mx-auto px-4 sm:px-6 ${
+            activeTab === 'cuadrante' ? 'py-3 space-y-3' : 'py-5 space-y-4'
+          } ${
             activeTab === 'cuadrante' && calendarScope === 'mes'
               ? 'max-w-[1640px]'
               : 'max-w-[1360px]'
@@ -2266,7 +2268,11 @@ function TurnosWorkspace() {
             </div>
           )}
 
-          {/* Workspace Utility & Teams Toolbar */}
+          {/* Navigation bar positioned right at the very top above the cuadrante */}
+          {activeTab === 'cuadrante' && renderScheduleNavBar(false)}
+
+          {/* Workspace Utility & Teams Toolbar (shown above secondary tabs, below the cuadrante) */}
+          {activeTab !== 'cuadrante' && (
           <div className="bg-white border border-slate-200 rounded-xl px-5 py-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
@@ -2495,33 +2501,6 @@ function TurnosWorkspace() {
                   <span>Nuevo equipo</span>
                 </button>
               </div>
-
-              {teams.length > 1 && activeTab === 'cuadrante' && (
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setPlanningViewMode('all')}
-                    className={`px-3 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
-                      planningViewMode === 'all'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Mapa completo ({teams.length} equipos)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPlanningViewMode('single')}
-                    className={`px-3 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
-                      planningViewMode === 'single'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Solo {activeTeam?.name || 'equipo activo'}
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* Inline Create Team Form */}
@@ -2586,14 +2565,9 @@ function TurnosWorkspace() {
               </form>
             )}
           </div>
+          )}
 
           {/* Tab Views */}
-          {activeTab === 'cuadrante' && (
-            <div className="space-y-3">
-              {/* Navigation bar positioned immediately above the cuadrante */}
-              {renderScheduleNavBar(false)}
-            </div>
-          )}
 
           {activeTab === 'cuadrante' && calendarScope === 'mes' && (
             <div className="space-y-8">
@@ -2821,47 +2795,7 @@ function TurnosWorkspace() {
                       </div>
                     </div>
 
-                    {/* Per-Week Shift Hours Bar */}
-                    <WeekShiftHoursBar
-                      teamName={team.name}
-                      weekLabel={activeWeekLabel}
-                      baseShiftTypes={ws.shiftTypes}
-                      weekOverrides={teamSched?.shiftOverrides}
-                      onSaveWeekOverrides={(ov) => handleSaveWeekOverrides(team.id, ov)}
-                      onApplyBaseShiftTimes={(times) =>
-                        handleApplyBaseShiftTimes(team.id, times)
-                      }
-                      onOpenShiftsTab={() => {
-                        setActiveTeamId(team.id);
-                        setActiveTab('turnos');
-                      }}
-                    />
-
-                    {/* AI Criteria & Rotation Assistant */}
-                    <GeneratorPanel
-                      teamName={team.name}
-                      defaultExpanded={team.id === (activeTeam?.id ?? teams[0]?.id)}
-                      weekStart={weekStart}
-                      weekLabel={activeWeekLabel}
-                      initialInstructions={teamSched?.instructions ?? ''}
-                      previousWeekInstructions={
-                        ws.schedules.find((s) => s.weekStart === addDays(weekStart, -7))?.instructions
-                      }
-                      currentSummary={teamSched?.summary ?? ''}
-                      shiftTypes={teamEffectiveShifts}
-                      getShiftsForWeek={(targetStart) => {
-                        const targetId = getWeekIdFromMonday(targetStart);
-                        const targetSched = ws.schedules.find((s) => s.id === targetId);
-                        return applyShiftOverrides(ws.shiftTypes, targetSched?.shiftOverrides);
-                      }}
-                      teamMembers={ws.teamMembers}
-                      onLoadPreviousWeeks={() => handleLoadPreviousWeeks(team.id)}
-                      onApplyGeneratedSchedule={(res, targetStart) =>
-                        handleApplyGeneratedSchedule(team.id, res, targetStart)
-                      }
-                    />
-
-                    {/* Team Schedule Matrix */}
+                    {/* Team Schedule Matrix right at the top */}
                     <ScheduleGrid
                       teamId={team.id}
                       weekStart={weekStart}
@@ -2881,9 +2815,281 @@ function TurnosWorkspace() {
                       onQuickAddShift={(params) => handleQuickAddShift(team.id, params)}
                       onSelectMemberStats={(member) => handleOpenMemberStats(team.id, member.id)}
                     />
+
+                    {/* Per-Week Shift Hours Bar */}
+                    <WeekShiftHoursBar
+                      teamName={team.name}
+                      weekLabel={activeWeekLabel}
+                      baseShiftTypes={ws.shiftTypes}
+                      weekOverrides={teamSched?.shiftOverrides}
+                      onSaveWeekOverrides={(ov) => handleSaveWeekOverrides(team.id, ov)}
+                      onApplyBaseShiftTimes={(times) =>
+                        handleApplyBaseShiftTimes(team.id, times)
+                      }
+                      onOpenShiftsTab={() => {
+                        setActiveTeamId(team.id);
+                        setActiveTab('turnos');
+                      }}
+                    />
+
+                    {/* AI Criteria & Rotation Assistant (collapsed by default so schedule stays prominent) */}
+                    <GeneratorPanel
+                      teamName={team.name}
+                      defaultExpanded={false}
+                      weekStart={weekStart}
+                      weekLabel={activeWeekLabel}
+                      initialInstructions={teamSched?.instructions ?? ''}
+                      previousWeekInstructions={
+                        ws.schedules.find((s) => s.weekStart === addDays(weekStart, -7))?.instructions
+                      }
+                      currentSummary={teamSched?.summary ?? ''}
+                      shiftTypes={teamEffectiveShifts}
+                      getShiftsForWeek={(targetStart) => {
+                        const targetId = getWeekIdFromMonday(targetStart);
+                        const targetSched = ws.schedules.find((s) => s.id === targetId);
+                        return applyShiftOverrides(ws.shiftTypes, targetSched?.shiftOverrides);
+                      }}
+                      teamMembers={ws.teamMembers}
+                      onLoadPreviousWeeks={() => handleLoadPreviousWeeks(team.id)}
+                      onApplyGeneratedSchedule={(res, targetStart) =>
+                        handleApplyGeneratedSchedule(team.id, res, targetStart)
+                      }
+                    />
                   </section>
                 );
               })}
+            </div>
+          )}
+
+          {/* Secondary Utility & Teams Toolbar placed below the cuadrante */}
+          {activeTab === 'cuadrante' && (
+            <div className="bg-white border border-slate-200 rounded-xl px-5 py-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenMemberStats(activeTeamId)}
+                    className="px-3 py-1.5 text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-800 rounded-lg hover:bg-indigo-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Conteo por persona</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      calendarScope === 'mes'
+                        ? handlePrintMonthPdf(teamsToRenderInMap)
+                        : setShowPdfModal(true)
+                    }
+                    className="px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 rounded-lg hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>{calendarScope === 'mes' ? 'PDF del mes (A4)' : 'Generar PDF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyPlanningText(
+                        teams.length > 1 && planningViewMode === 'all' ? 'all' : activeTeamId
+                      )
+                    }
+                    className="px-3 py-1.5 text-xs font-medium border border-slate-200 bg-white text-slate-700 rounded-lg hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                    <span>
+                      {copiedPlanningKey
+                        ? 'Planning copiado'
+                        : teams.length > 1 && planningViewMode === 'all'
+                        ? 'Copiar planning completo'
+                        : 'Copiar planning'}
+                    </span>
+                  </button>
+                  {isAdminUser && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyWorkerLink()}
+                        className="px-2.5 py-1.5 text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-lg hover:bg-emerald-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                        title="Copiar enlace de solo lectura para los trabajadores (sin contraseña)"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{copiedWorkerLink ? 'Enlace copiado' : 'Enlace trabajadores'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowRestoreSeedConfirm(true)}
+                        disabled={importingSeed}
+                        className="flex items-center gap-1 text-slate-500 hover:text-amber-700 font-medium whitespace-nowrap shrink-0"
+                        title="Restaurar el cuadrante original de las fotos (Servicio Técnico y Piscineros)"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span className="hidden lg:inline">Restaurar original</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600">
+                  <span className="hidden sm:inline truncate max-w-[180px]" title={user.email || ''}>
+                    {user.email || profile?.displayName}
+                  </span>
+                  <span className="hidden sm:inline text-slate-300" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyShareLink()}
+                    className="flex items-center gap-1 text-slate-600 hover:text-indigo-600 font-medium whitespace-nowrap shrink-0"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>{copiedShareLink ? 'Enlace copiado' : 'Compartir app'}</span>
+                  </button>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchAccount()}
+                    className="flex items-center gap-1 text-slate-600 hover:text-indigo-600 font-medium whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Cambiar cuenta</span>
+                  </button>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Salir</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-slate-500 flex items-center gap-1.5 mr-1">
+                    <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Equipos:</span>
+                  </span>
+                  {teams.map((team) => {
+                    const isActive = activeTeam?.id === team.id;
+                    const ws = workspacesByTeam[team.id];
+                    const memberCount = ws?.teamMembers.filter((m) => m.active).length ?? 0;
+                    return (
+                      <button
+                        key={team.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTeamId(team.id);
+                          setEditingTeamId(null);
+                          setConfirmDeleteTeamId(null);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                          isActive
+                            ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-semibold'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        <span>{team.name}</span>
+                        <span className="text-[11px] font-mono-tabular opacity-65">· {memberCount}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setShowNewTeamForm((v) => !v)}
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Nuevo equipo</span>
+                  </button>
+                </div>
+
+                {teams.length > 1 && (
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setPlanningViewMode('all')}
+                      className={`px-3 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                        planningViewMode === 'all'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Mapa completo ({teams.length} equipos)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPlanningViewMode('single')}
+                      className={`px-3 py-1 rounded-md font-medium transition-colors whitespace-nowrap ${
+                        planningViewMode === 'single'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Solo {activeTeam?.name || 'equipo activo'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {showNewTeamForm && (
+                <form
+                  onSubmit={handleCreateTeam}
+                  className="border-t border-slate-100 pt-3 flex flex-wrap items-end gap-3"
+                >
+                  <div className="space-y-1 flex-1 min-w-[180px]">
+                    <label className="block text-[11px] font-medium text-slate-700">
+                      Nombre del nuevo equipo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={newTeamName}
+                      onChange={(e) => setNewTeamName(e.target.value)}
+                      placeholder={`Ej.: Equipo ${teams.length + 1}`}
+                      className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="space-y-1 flex-1 min-w-[200px]">
+                    <label className="block text-[11px] font-medium text-slate-700">
+                      Descripción / zona (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={newTeamDesc}
+                      onChange={(e) => setNewTeamDesc(e.target.value)}
+                      placeholder="Ej.: Turnos rotativos mañana y tarde"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-700 py-2">
+                    <input
+                      type="checkbox"
+                      checked={newTeamSeedShifts}
+                      onChange={(e) => setNewTeamSeedShifts(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600"
+                    />
+                    <span>Incluir turnos y estados iniciales</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowNewTeamForm(false)}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={creatingTeam || !newTeamName.trim()}
+                      className="px-4 py-1.5 text-xs font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {creatingTeam ? 'Creando...' : 'Crear equipo'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
 
