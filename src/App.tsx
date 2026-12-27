@@ -488,13 +488,24 @@ function TurnosWorkspace() {
       setEditingHeaderTeamId(null);
       setShowNewTeamForm(false);
       if (nextUser) {
+        const isAdmin =
+          nextUser.emailVerified && nextUser.email?.toLowerCase() === GRAN_MELIA_ADMIN_EMAIL;
+        const explicitWorkerUrl = (() => {
+          try {
+            return new URLSearchParams(window.location.search).get('modo') === 'trabajador';
+          } catch {
+            return false;
+          }
+        })();
+        if (explicitWorkerUrl && !isAdmin) {
+          setWorkerMode(true);
+          return;
+        }
         setWorkerMode(false);
         setTeams([]);
         setWorkspacesByTeam({});
         setMonthEntriesByTeam({});
         try {
-          const isAdmin =
-            nextUser.emailVerified && nextUser.email?.toLowerCase() === GRAN_MELIA_ADMIN_EMAIL;
           if (isAdmin) {
             await ensureUserWorkspace(nextUser);
             const currentVersion = await fetchPublicBoardSeedVersion(GRAN_MELIA_BOARD_ID);
@@ -534,12 +545,12 @@ function TurnosWorkspace() {
   }, [loadWorkspaceData]);
 
   useEffect(() => {
-    if (!authReady || user || !workerMode) return;
+    if (!authReady || isAdminUser || !workerMode) return;
     void loadWorkerBoard(activeWeekId);
-  }, [authReady, user, workerMode, loadWorkerBoard]);
+  }, [authReady, isAdminUser, workerMode, loadWorkerBoard]);
 
   useEffect(() => {
-    if (!workerMode || user || teams.length === 0) return;
+    if (!workerMode || isAdminUser || teams.length === 0) return;
     setWorkspacesByTeam((prev) => {
       const next = { ...prev };
       for (const t of teams) {
@@ -553,7 +564,7 @@ function TurnosWorkspace() {
       }
       return next;
     });
-  }, [workerMode, user, activeWeekId, teams.length]);
+  }, [workerMode, isAdminUser, activeWeekId, teams.length]);
 
   useEffect(() => {
     if (!authReady || !user || workerMode || teams.length === 0) return;
@@ -1816,7 +1827,7 @@ function TurnosWorkspace() {
         </a>
 
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-          {user ? (
+          {user && !workerMode ? (
             (
               [
                 { id: 'cuadrante', label: 'Cuadrante' },
@@ -1847,7 +1858,7 @@ function TurnosWorkspace() {
         </nav>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          {user ? (
+          {user && !workerMode ? (
             <button
               type="button"
               onClick={() =>
@@ -1909,7 +1920,7 @@ function TurnosWorkspace() {
       </header>
 
       {/* Mobile Nav */}
-      {user && (
+      {user && !workerMode && (
         <div className="md:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-2 overflow-x-auto">
           {(
             [
@@ -1940,7 +1951,7 @@ function TurnosWorkspace() {
         <main className="flex-1 flex items-center justify-center p-8">
           <div className="text-sm text-slate-500">Conectando con Firebase...</div>
         </main>
-      ) : !user && workerMode ? (
+      ) : !isAdminUser && workerMode ? (
         <main
           className={`flex-1 w-full mx-auto px-4 sm:px-6 py-3 space-y-3 ${
             calendarScope === 'mes' ? 'max-w-[1640px]' : 'max-w-[1360px]'
@@ -3172,7 +3183,7 @@ function TurnosWorkspace() {
           currentWeekStart={weekStart}
           currentWeekLabel={activeWeekLabel}
           onLoadWeekEntries={async (tId, wId) =>
-            workerMode && !user
+            workerMode && !isAdminUser
               ? monthEntriesByTeam[tId]?.[wId] ?? []
               : fetchWeekEntries(user!.uid, wId, tId)
           }
@@ -3197,13 +3208,13 @@ function TurnosWorkspace() {
             monthRows={monthRows}
             cachedEntriesByWeekId={monthEntriesByTeam[statsModalState.teamId] ?? {}}
             onLoadWeeks={async (wIds) => {
-              if (workerMode && !user) {
+              if (workerMode && !isAdminUser) {
                 return monthEntriesByTeam[statsModalState.teamId] ?? {};
               }
               return handleLoadWeeksForTeam(statsModalState.teamId, wIds);
             }}
             onOpenShiftsTab={
-              workerMode && !user
+              workerMode && !isAdminUser
                 ? undefined
                 : () => {
                     setActiveTeamId(statsModalState.teamId);
