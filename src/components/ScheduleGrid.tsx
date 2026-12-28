@@ -56,6 +56,8 @@ interface ScheduleGridProps {
     hasNightHours?: boolean;
   }) => Promise<ShiftType>;
   onSelectMemberStats?: (member: TeamMember) => void;
+  selectedMemberId?: string;
+  onSelectedMemberIdChange?: (memberId: string) => void;
   readOnly?: boolean;
 }
 
@@ -109,11 +111,14 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
   onReorderMembers,
   onQuickAddShift,
   onSelectMemberStats,
+  selectedMemberId,
+  onSelectedMemberIdChange,
   readOnly = false,
 }) => {
   const [shiftFilter, setShiftFilter] = useState<string>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [memberHighlight, setMemberHighlight] = useState<string>('all');
+  const [isZoomed, setIsZoomed] = useState(false);
   const [reorderMode, setReorderMode] = useState(false);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
@@ -216,11 +221,30 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
     [distinctRoles]
   );
 
+  const activePersonFilter = selectedMemberId ?? memberHighlight;
+
+  const setActivePersonFilter = (nextId: string) => {
+    if (onSelectedMemberIdChange) {
+      onSelectedMemberIdChange(nextId);
+    } else {
+      setMemberHighlight(nextId);
+    }
+  };
+
   const visibleMembers = useMemo(() => {
-    if (roleFilter === 'all') return displayMembers;
-    if (roleFilter === '__none__') return displayMembers.filter((m) => !m.role.trim());
-    return displayMembers.filter((m) => m.role.trim() === roleFilter);
-  }, [displayMembers, roleFilter]);
+    let base = displayMembers;
+    if (roleFilter === '__none__') base = base.filter((m) => !m.role.trim());
+    else if (roleFilter !== 'all') base = base.filter((m) => m.role.trim() === roleFilter);
+    if (readOnly && activePersonFilter !== 'all') {
+      return base.filter((m) => m.id === activePersonFilter);
+    }
+    return base;
+  }, [displayMembers, roleFilter, readOnly, activePersonFilter]);
+
+  const focusedSingleMember = useMemo(() => {
+    if (activePersonFilter === 'all') return null;
+    return displayMembers.find((m) => m.id === activePersonFilter) ?? null;
+  }, [activePersonFilter, displayMembers]);
 
   const moveVisibleMember = async (memberId: string, delta: -1 | 1) => {
     if (!onReorderMembers) return;
@@ -576,7 +600,11 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Filter & Quick Add Person Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-xl px-4 py-3">
+      <div
+        className={`${
+          readOnly ? 'hidden sm:flex' : 'flex'
+        } flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-xl px-4 py-3`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-500 mr-1">Filtrar diminutivo:</span>
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -672,14 +700,14 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
           )}
 
           <label className="flex items-center gap-2 text-xs text-slate-600">
-            <span>Resaltar:</span>
+            <span>{readOnly ? 'Persona:' : 'Resaltar:'}</span>
             <select
-              value={memberHighlight}
-              onChange={(e) => setMemberHighlight(e.target.value)}
+              value={activePersonFilter}
+              onChange={(e) => setActivePersonFilter(e.target.value)}
               className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="all">Todas las personas</option>
-              {visibleMembers.map((m) => (
+              {displayMembers.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                   {m.role ? ` (${m.role})` : ''}
@@ -764,28 +792,48 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
 
       {/* Side Shift Diminutivo Palette (Admin) or Compact Legend (Read-Only) + Inverted Matrix */}
       {readOnly && (
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-700">
-          <span className="font-semibold text-slate-900 mr-1">Leyenda:</span>
-          {activeShifts.map((shift) => (
-            <span
-              key={shift.id}
-              title={
-                isAbsenceOrOffShift(shift)
-                  ? shift.name
-                  : `${shift.name} (${shift.startTime}–${shift.endTime})`
-              }
-              className="inline-flex items-center gap-1 whitespace-nowrap"
-            >
+        <>
+          <div className="hidden sm:flex bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-700">
+            <span className="font-semibold text-slate-900 mr-1">Leyenda:</span>
+            {activeShifts.map((shift) => (
               <span
-                className="inline-flex items-center justify-center min-w-[20px] px-1 py-0.5 rounded text-[9.5px] font-mono-tabular font-bold text-white"
-                style={{ backgroundColor: shift.color }}
+                key={shift.id}
+                title={
+                  isAbsenceOrOffShift(shift)
+                    ? shift.name
+                    : `${shift.name} (${shift.startTime}–${shift.endTime})`
+                }
+                className="inline-flex items-center gap-1 whitespace-nowrap"
               >
-                {shift.code}
+                <span
+                  className="inline-flex items-center justify-center min-w-[20px] px-1 py-0.5 rounded text-[9.5px] font-mono-tabular font-bold text-white"
+                  style={{ backgroundColor: shift.color }}
+                >
+                  {shift.code}
+                </span>
+                <span className="text-slate-600">{shift.name}</span>
               </span>
-              <span className="text-slate-600">{shift.name}</span>
-            </span>
-          ))}
-        </div>
+            ))}
+          </div>
+          <details className="sm:hidden bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] text-slate-700">
+            <summary className="font-semibold text-slate-800 cursor-pointer select-none">
+              Ver leyenda de claves ({activeShifts.length})
+            </summary>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-2 mt-1.5 border-t border-slate-100">
+              {activeShifts.map((shift) => (
+                <span key={shift.id} className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span
+                    className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded text-[9px] font-mono-tabular font-bold text-white"
+                    style={{ backgroundColor: shift.color }}
+                  >
+                    {shift.code}
+                  </span>
+                  <span className="text-slate-600">{shift.name}</span>
+                </span>
+              ))}
+            </div>
+          </details>
+        </>
       )}
 
       <div
@@ -1069,13 +1117,106 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
               </p>
             </div>
           ) : (
-            <PinchZoomContainer minWidth={820}>
-              <table className="w-full min-w-[820px] border-collapse">
+            <>
+              {/* Dedicated Mobile Single-Person Shift View (zero scroll, zero overlap) */}
+              {readOnly && focusedSingleMember && (
+                <div className="md:hidden divide-y divide-slate-100">
+                  <div className="px-3.5 py-2.5 bg-slate-50 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 truncate">
+                        {focusedSingleMember.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {memberStats.get(focusedSingleMember.id)?.workTotal ?? 0} turnos esta semana
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActivePersonFilter('all')}
+                      className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-slate-700 shrink-0"
+                    >
+                      Ver todos
+                    </button>
+                  </div>
+                  {weekDates.map((day) => {
+                    const cellEntries = entriesByMemberDay.get(
+                      `${focusedSingleMember.id}::${day.dayIndex}`
+                    ) ?? [];
+                    const isWeekend = day.dayIndex === 5 || day.dayIndex === 6;
+                    return (
+                      <div
+                        key={`mobile-day-${day.key}`}
+                        className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                          isWeekend ? 'bg-slate-50/70' : 'bg-white'
+                        }`}
+                      >
+                        <div className="flex items-baseline gap-1.5 min-w-[76px] shrink-0">
+                          <span className="text-xs font-bold text-slate-900">{day.short}</span>
+                          <span className="text-xs font-mono-tabular text-slate-500">
+                            {day.dayNumber}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 flex-1">
+                          {cellEntries.length === 0 ? (
+                            <span className="text-xs text-slate-300 font-medium">Sin turno</span>
+                          ) : (
+                            cellEntries.map((entry) => {
+                              const shift = shiftMap.get(entry.shiftTypeId);
+                              if (!shift) return null;
+                              const isAbs = isAbsenceOrOffShift(shift);
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
+                                  style={{
+                                    borderColor: hexToRgba(shift.color, 0.35),
+                                    backgroundColor: hexToRgba(shift.color, 0.12),
+                                    color: shift.color,
+                                  }}
+                                >
+                                  <span
+                                    className="px-1.5 py-0.5 rounded text-[11px] font-mono-tabular font-extrabold text-white"
+                                    style={{ backgroundColor: shift.color }}
+                                  >
+                                    {shift.code}
+                                  </span>
+                                  <div className="text-left leading-tight">
+                                    <div className="text-xs font-semibold text-slate-900">
+                                      {shift.name}
+                                    </div>
+                                    {!isAbs && (
+                                      <div className="text-[10.5px] font-mono-tabular text-slate-600">
+                                        {shift.startTime}–{shift.endTime}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className={readOnly && focusedSingleMember ? 'hidden md:block' : ''}>
+            <PinchZoomContainer
+              minWidth={readOnly ? 680 : 820}
+              compactHint={readOnly}
+              onScaleChange={(s) => setIsZoomed(s !== 1)}
+            >
+              <table className={`w-full border-collapse ${readOnly ? 'min-w-[680px]' : 'min-w-[820px]'}`}>
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80">
-                    <th className="w-52 sticky left-0 z-10 bg-slate-50 text-left px-3 py-3 text-xs font-semibold text-slate-700 border-r border-slate-200">
+                  <tr className="border-b border-slate-200 bg-slate-50">
+                    <th
+                      className={`w-[96px] sm:w-44 lg:w-52 bg-slate-50 text-left px-2 sm:px-3 py-2.5 sm:py-3 text-[11px] sm:text-xs font-semibold text-slate-700 border-r border-slate-200 ${
+                        isZoomed ? '' : 'sticky left-0 z-10'
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span>Persona ({visibleMembers.length})</span>
+                        <span className="truncate">Persona ({visibleMembers.length})</span>
                         {!readOnly && onReorderMembers && visibleMembers.length > 1 && (
                           <button
                             type="button"
@@ -1120,7 +1261,7 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                     };
                     const overMax = stats.workTotal > member.maxWeeklyShifts;
                     const isRowDimmed =
-                      memberHighlight !== 'all' && memberHighlight !== member.id;
+                      !readOnly && activePersonFilter !== 'all' && activePersonFilter !== member.id;
                     const realVisibleIds = visibleMembers
                       .filter((m) => memberMap.has(m.id))
                       .map((m) => m.id);
@@ -1134,9 +1275,13 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                           isRowDimmed ? 'opacity-35' : ''
                         }`}
                       >
-                        {/* Left Worker Column (Sticky + Clickable for Person Stats) */}
-                        <td className="px-3 py-2.5 sticky left-0 z-10 bg-slate-50/95 border-r border-slate-200 align-middle">
-                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        {/* Left Worker Column (Opaque & non-sticky while zoomed to avoid overlapping shifts) */}
+                        <td
+                          className={`px-2 sm:px-3 py-2 sm:py-2.5 bg-slate-50 border-r border-slate-200 align-middle ${
+                            isZoomed ? '' : 'sticky left-0 z-10'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 min-w-0">
                             {reorderMode && reorderIdx >= 0 && (
                               <div className="flex flex-col gap-0.5 shrink-0">
                                 <button
@@ -1165,16 +1310,16 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                                   type="button"
                                   onClick={() => onSelectMemberStats(member)}
                                   title="Ver conteo completo y horas nocturnas de esta persona"
-                                  className="text-xs font-semibold text-slate-900 hover:text-indigo-700 hover:underline truncate block text-left max-w-[140px]"
+                                  className="text-[11px] sm:text-xs font-semibold text-slate-900 hover:text-indigo-700 hover:underline truncate block text-left w-full max-w-[82px] sm:max-w-[140px]"
                                 >
                                   {member.name}
                                 </button>
                               ) : (
-                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                <div className="text-[11px] sm:text-xs font-semibold text-slate-900 truncate max-w-[82px] sm:max-w-[140px]">
                                   {member.name}
                                 </div>
                               )}
-                              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                              <div className={`${readOnly ? 'hidden sm:flex' : 'flex'} flex-wrap items-center gap-1 mt-0.5`}>
                                 {roleStyle && (
                                   <span
                                     className={`inline-flex items-center px-1.5 py-0.25 rounded border text-[9px] font-medium leading-tight ${roleStyle.bgClass} ${roleStyle.textClass} ${roleStyle.borderClass}`}
@@ -1197,7 +1342,7 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                                 type="button"
                                 onClick={() => onSelectMemberStats(member)}
                                 title="Ver conteo"
-                                className="p-1 rounded text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 shrink-0"
+                                className={`${readOnly ? 'hidden sm:inline-flex' : 'inline-flex'} p-1 rounded text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 shrink-0`}
                               >
                                 <BarChart3 className="w-3.5 h-3.5" />
                               </button>
@@ -1407,12 +1552,18 @@ export const ScheduleGrid: React.FC<ScheduleGridProps> = ({
                 )}
               </table>
             </PinchZoomContainer>
+              </div>
+            </>
           )}
         </div>
       </div>
 
-      {/* Team Weekly Summary Table */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+      {/* Team Weekly Summary Table (hidden on narrow mobile in read-only worker mode) */}
+      <div
+        className={`${
+          readOnly ? 'hidden sm:block' : 'block'
+        } bg-white border border-slate-200 rounded-xl p-5 space-y-3`}
+      >
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-900">
             Resumen semanal por persona

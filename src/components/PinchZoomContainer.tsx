@@ -3,6 +3,8 @@ import { Maximize2, Minimize2, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface PinchZoomContainerProps {
   minWidth: number;
+  compactHint?: boolean;
+  onScaleChange?: (scale: number) => void;
   children: React.ReactNode;
 }
 
@@ -15,6 +17,8 @@ function clampScale(val: number): number {
 
 export const PinchZoomContainer: React.FC<PinchZoomContainerProps> = ({
   minWidth,
+  compactHint = false,
+  onScaleChange,
   children,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -38,6 +42,10 @@ export const PinchZoomContainer: React.FC<PinchZoomContainerProps> = ({
 
   const naturalSizeRef = useRef(naturalSize);
   naturalSizeRef.current = naturalSize;
+
+  useEffect(() => {
+    onScaleChange?.(scale);
+  }, [scale, onScaleChange]);
 
   const measure = useCallback(() => {
     const contentEl = contentRef.current;
@@ -159,8 +167,11 @@ export const PinchZoomContainer: React.FC<PinchZoomContainerProps> = ({
   return (
     <div className="min-w-0">
       {/* Compact Mobile Zoom Controls (hidden on large desktop) */}
-      <div className="lg:hidden flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
-        <span>Pellizca con 2 dedos para achicar o agrandar</span>
+      <div className="lg:hidden flex flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
+        <span className={compactHint ? 'hidden sm:inline' : ''}>
+          Pellizca con 2 dedos para achicar o agrandar
+        </span>
+        {compactHint && <span className="sm:hidden font-medium text-slate-500">Zoom</span>}
         <div className="flex items-center gap-1">
           <button
             type="button"

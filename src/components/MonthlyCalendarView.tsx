@@ -61,6 +61,8 @@ interface MonthlyCalendarViewProps {
   onPrintMonthPdf?: () => void;
   onClearMonth?: () => void;
   onSelectMemberStats?: (member: TeamMember) => void;
+  selectedMemberId?: string;
+  onSelectedMemberIdChange?: (memberId: string) => void;
   readOnly?: boolean;
 }
 
@@ -120,6 +122,8 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   onPrintMonthPdf,
   onClearMonth,
   onSelectMemberStats,
+  selectedMemberId,
+  onSelectedMemberIdChange,
   readOnly = false,
 }) => {
   const todayIso = useMemo(() => formatIsoDate(new Date()), []);
@@ -143,7 +147,22 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const [eraseMode, setEraseMode] = useState(false);
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [internalPersonId, setInternalPersonId] = useState<string>('all');
+  const [isMobileNarrow, setIsMobileNarrow] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const [reorderMode, setReorderMode] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobileNarrow(e.matches);
+    setIsMobileNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const personaColWidth = isMobileNarrow ? 94 : PERSONA_COL_WIDTH;
   const [totalsScope, setTotalsScope] = useState<'mes' | 'anio'>('mes');
   const [editingTeamTitle, setEditingTeamTitle] = useState(false);
   const [teamTitleDraft, setTeamTitleDraft] = useState(teamName);
@@ -271,11 +290,29 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
     [distinctRoles]
   );
 
+  const activePersonFilter = selectedMemberId ?? internalPersonId;
+  const setActivePersonFilter = (nextId: string) => {
+    if (onSelectedMemberIdChange) {
+      onSelectedMemberIdChange(nextId);
+    } else {
+      setInternalPersonId(nextId);
+    }
+  };
+
   const visibleMembers = useMemo(() => {
-    if (roleFilter === 'all') return displayMembers;
-    if (roleFilter === '__none__') return displayMembers.filter((m) => !m.role.trim());
-    return displayMembers.filter((m) => m.role.trim() === roleFilter);
-  }, [displayMembers, roleFilter]);
+    let base = displayMembers;
+    if (roleFilter === '__none__') base = base.filter((m) => !m.role.trim());
+    else if (roleFilter !== 'all') base = base.filter((m) => m.role.trim() === roleFilter);
+    if (activePersonFilter !== 'all') {
+      base = base.filter((m) => m.id === activePersonFilter);
+    }
+    return base;
+  }, [displayMembers, roleFilter, activePersonFilter]);
+
+  const focusedSingleMember = useMemo(() => {
+    if (activePersonFilter === 'all') return null;
+    return displayMembers.find((m) => m.id === activePersonFilter) ?? null;
+  }, [activePersonFilter, displayMembers]);
 
   const moveVisibleMember = async (memberId: string, delta: -1 | 1) => {
     if (!onReorderMembers) return;
@@ -480,7 +517,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   }, [displayYear, nextYear, yearData, nextYearData, yearDays, showNightColumn]);
 
   const totalTableWidth =
-    PERSONA_COL_WIDTH +
+    personaColWidth +
     timelineMeta.daysWidth +
     WORK_TOTAL_WIDTH +
     (showNightColumn ? NIGHT_TOTAL_WIDTH : 0);
@@ -489,7 +526,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
     const el = scrollRef.current;
     if (!el || timelineMeta.columns.length === 0) return;
     const rightStickyW = WORK_TOTAL_WIDTH + (showNightColumn ? NIGHT_TOTAL_WIDTH : 0);
-    const availableW = Math.max(DAY_COL_WIDTH, el.clientWidth - PERSONA_COL_WIDTH - rightStickyW);
+    const availableW = Math.max(DAY_COL_WIDTH, el.clientWidth - personaColWidth - rightStickyW);
     const startX = el.scrollLeft;
     const endX = el.scrollLeft + availableW - 1;
 
@@ -695,7 +732,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className={`${readOnly ? 'hidden sm:block' : 'block'} text-xs text-slate-500`}>
               {readOnly
                 ? `Desliza hacia la derecha para recorrer ${displayYear}, ver el total anual al final de diciembre y seguir con ${nextYear}. Pulsa un nombre para ver su conteo.`
                 : `Desliza hacia la derecha para recorrer ${displayYear}, ver el total anual al final de diciembre y seguir editando ${nextYear}. Pulsa cualquier casilla para asignar o un nombre para ver su conteo.`}
@@ -742,7 +779,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className={`${readOnly ? 'hidden sm:block' : 'block'} rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500`}
             >
               <option value="all">Todos los cargos</option>
               {distinctRoles.map((r) => (
@@ -755,6 +792,19 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               )}
             </select>
           )}
+          <select
+            value={activePersonFilter}
+            onChange={(e) => setActivePersonFilter(e.target.value)}
+            aria-label="Filtrar persona"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-[180px]"
+          >
+            <option value="all">Todas las personas</option>
+            {displayMembers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
           {onPrintMonthPdf && (
             <button
               type="button"
@@ -762,7 +812,8 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               className="px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 rounded-lg hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Printer className="w-3.5 h-3.5 text-indigo-600" />
-              <span>PDF {monthLabel}</span>
+              <span className="hidden sm:inline">PDF {monthLabel}</span>
+              <span className="sm:hidden">PDF</span>
             </button>
           )}
           {!readOnly && onClearMonth && (
@@ -871,14 +922,66 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
       </div>
 
       {/* Diminutivo Stamp Palette (Admin) or Compact Legend (Read-Only) */}
+      {readOnly ? (
+        <>
+          <div className="hidden sm:flex bg-white border border-slate-200 rounded-xl px-4 py-3 flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mr-1">
+                <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Leyenda:</span>
+              </span>
+              {baseActiveShifts.map((shift) => (
+                <span
+                  key={shift.id}
+                  title={
+                    isAbsenceOrOffShift(shift)
+                      ? shift.name
+                      : `${shift.name} (${shift.startTime}–${shift.endTime})`
+                  }
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700"
+                >
+                  <span
+                    className="inline-flex items-center justify-center min-w-[20px] px-1 py-0.5 rounded text-[9.5px] font-mono-tabular font-bold text-white"
+                    style={{ backgroundColor: shift.color }}
+                  >
+                    {shift.code}
+                  </span>
+                  <span>{shift.name}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+          <details className="sm:hidden bg-white border border-slate-200 rounded-xl px-3 py-2 text-[11px] text-slate-700">
+            <summary className="font-semibold text-slate-800 cursor-pointer select-none">
+              Ver leyenda de claves ({baseActiveShifts.length})
+            </summary>
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 mt-1.5 border-t border-slate-100">
+              {baseActiveShifts.map((shift) => (
+                <span
+                  key={shift.id}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50/70"
+                >
+                  <span
+                    className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded text-[9px] font-mono-tabular font-bold text-white"
+                    style={{ backgroundColor: shift.color }}
+                  >
+                    {shift.code}
+                  </span>
+                  <span>{shift.name}</span>
+                </span>
+              ))}
+            </div>
+          </details>
+        </>
+      ) : (
       <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mr-1">
             <Tag className="w-3.5 h-3.5 text-indigo-600" />
-            <span>{readOnly ? 'Leyenda:' : 'Diminutivos:'}</span>
+            <span>Diminutivos:</span>
           </span>
           {baseActiveShifts.map((shift) => {
-            const active = !readOnly && selectedShiftId === shift.id;
+            const active = selectedShiftId === shift.id;
             if (readOnly) {
               return (
                 <span
@@ -963,6 +1066,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Full-Year Scrollable Timeline: Sticky Persona Left, Sticky Right Totals, 365/366 Day Columns */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden min-w-0">
@@ -980,10 +1084,106 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
             </p>
           </div>
         ) : (
+          <>
+            {/* Mobile Single-Person Monthly Calendar Grid (native Lun-Dom tiles, zero horizontal scroll) */}
+            {focusedSingleMember && (
+              <div className="md:hidden p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 truncate">
+                      {focusedSingleMember.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 capitalize">{monthLabel}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActivePersonFilter('all')}
+                    className="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 shrink-0"
+                  >
+                    Ver todos
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-slate-500">
+                  {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
+                    <div key={d} className="py-1">
+                      {d}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-1">
+                  {monthRows.map((row) => (
+                    <div key={`mcal-${row.weekId}`} className="grid grid-cols-7 gap-1">
+                      {row.dates.map((d) => {
+                        const cellEntries =
+                          entriesByMemberDate.get(`${focusedSingleMember.id}::${d.iso}`) ?? [];
+                        const weekShiftMap = weekShiftCache.get(row.weekId)?.shiftMap ?? baseShiftMap;
+                        const firstEntry = cellEntries[0];
+                        const firstShift = firstEntry ? weekShiftMap.get(firstEntry.shiftTypeId) : null;
+                        const isToday = d.iso === todayIso;
+                        return (
+                          <div
+                            key={d.iso}
+                            onClick={() => onOpenWeek(row.weekStart)}
+                            className={`rounded-lg border min-h-[54px] p-1 flex flex-col items-center justify-between cursor-pointer ${
+                              isToday
+                                ? 'border-indigo-500 ring-1 ring-indigo-300'
+                                : d.inMonth
+                                ? 'border-slate-200'
+                                : 'border-slate-100 opacity-45'
+                            }`}
+                            style={
+                              firstShift
+                                ? {
+                                    backgroundColor: hexToRgba(firstShift.color, 0.14),
+                                    borderColor: isToday ? undefined : hexToRgba(firstShift.color, 0.35),
+                                  }
+                                : undefined
+                            }
+                          >
+                            <span
+                              className={`text-[10px] font-mono-tabular leading-none ${
+                                isToday ? 'font-bold text-indigo-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {d.dayNumber}
+                            </span>
+                            {cellEntries.length > 0 ? (
+                              <div className="flex flex-col items-center gap-0.5 w-full">
+                                {cellEntries.slice(0, 2).map((entry) => {
+                                  const sh = weekShiftMap.get(entry.shiftTypeId);
+                                  if (!sh) return null;
+                                  return (
+                                    <span
+                                      key={entry.id}
+                                      className="inline-flex items-center justify-center rounded px-1 py-0.5 text-[10px] font-mono-tabular font-extrabold text-white leading-none w-full max-w-[38px] truncate"
+                                      style={{ backgroundColor: sh.color }}
+                                    >
+                                      {sh.code}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-300">·</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[10.5px] text-slate-400 text-center pt-1">
+                  Pulsa cualquier día para ver el horario detallado de esa semana
+                </p>
+              </div>
+            )}
+
           <div
             ref={scrollRef}
             onScroll={handleContainerScroll}
-            className="overflow-x-auto overflow-y-visible relative"
+            className={`${focusedSingleMember ? 'hidden md:block' : ''} overflow-x-auto overflow-y-visible relative`}
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <table
@@ -991,7 +1191,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               style={{ width: `${totalTableWidth}px`, minWidth: `${totalTableWidth}px` }}
             >
               <colgroup>
-                <col style={{ width: `${PERSONA_COL_WIDTH}px` }} />
+                <col style={{ width: `${personaColWidth}px` }} />
                 {timelineMeta.columns.map((c) => (
                   <col key={c.key} style={{ width: `${c.width}px` }} />
                 ))}
@@ -1002,8 +1202,8 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                 {/* Row 1: Month Group Band Header + Inline Annual Summary Bands */}
                 <tr className="border-b border-slate-200 text-[11px] font-bold">
                   <th
-                    className="sticky left-0 z-30 bg-slate-100 border-r border-slate-300 px-2.5 py-1.5 text-left text-slate-700"
-                    style={{ width: `${PERSONA_COL_WIDTH}px` }}
+                    className="sticky left-0 z-30 bg-slate-100 border-r border-slate-300 px-2 sm:px-2.5 py-1.5 text-left text-slate-700"
+                    style={{ width: `${personaColWidth}px` }}
                   >
                     <span className="truncate block">
                       {displayYear} – {nextYear}
@@ -1082,8 +1282,8 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                 {/* Row 2: Compact Day Columns + Inline Year Summary Subheaders */}
                 <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600">
                   <th
-                    className="sticky left-0 z-30 bg-slate-50 text-left px-2.5 py-1.5 border-r border-slate-300"
-                    style={{ width: `${PERSONA_COL_WIDTH}px` }}
+                    className="sticky left-0 z-30 bg-slate-50 text-left px-2 sm:px-2.5 py-1.5 border-r border-slate-300"
+                    style={{ width: `${personaColWidth}px` }}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="truncate">Persona ({visibleMembers.length})</span>
@@ -1226,8 +1426,8 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                     <tr key={member.id} className="hover:bg-indigo-50/20">
                       {/* Sticky Left Member Name */}
                       <td
-                        className="sticky left-0 z-20 bg-slate-50 border-r border-slate-300 px-2 py-1 align-middle"
-                        style={{ width: `${PERSONA_COL_WIDTH}px` }}
+                        className="sticky left-0 z-20 bg-slate-50 border-r border-slate-300 px-1.5 sm:px-2 py-1 align-middle"
+                        style={{ width: `${personaColWidth}px` }}
                       >
                         <div className="flex items-center justify-between gap-1 min-w-0">
                           {reorderMode && reorderIdx >= 0 && (
@@ -1269,7 +1469,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                             )}
                             {roleStyle && (
                               <span
-                                className={`mt-0.5 inline-flex items-center px-1 rounded border text-[8px] font-medium leading-tight max-w-full truncate ${roleStyle.bgClass} ${roleStyle.textClass} ${roleStyle.borderClass}`}
+                                className={`${readOnly ? 'hidden sm:inline-flex' : 'inline-flex'} mt-0.5 items-center px-1 rounded border text-[8px] font-medium leading-tight max-w-full truncate ${roleStyle.bgClass} ${roleStyle.textClass} ${roleStyle.borderClass}`}
                               >
                                 {member.role.trim()}
                               </span>
@@ -1280,7 +1480,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                               type="button"
                               onClick={() => onSelectMemberStats(member)}
                               title="Ver conteo"
-                              className="p-0.5 rounded text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 shrink-0"
+                              className={`${readOnly ? 'hidden sm:inline-flex' : 'inline-flex'} p-0.5 rounded text-slate-400 hover:bg-indigo-50 hover:text-indigo-700 shrink-0`}
                             >
                               <BarChart3 className="w-2.5 h-2.5" />
                             </button>
@@ -1408,8 +1608,8 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               <tfoot>
                 <tr className="border-t-2 border-slate-200 bg-slate-50 text-[9.5px]">
                   <td
-                    className="sticky left-0 z-20 bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-700 border-r border-slate-300"
-                    style={{ width: `${PERSONA_COL_WIDTH}px` }}
+                    className="sticky left-0 z-20 bg-slate-100 px-2 sm:px-2.5 py-1.5 font-semibold text-slate-700 border-r border-slate-300"
+                    style={{ width: `${personaColWidth}px` }}
                   >
                     Trabajando
                   </td>
@@ -1465,6 +1665,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </div>
 
