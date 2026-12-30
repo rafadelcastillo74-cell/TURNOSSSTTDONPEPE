@@ -132,7 +132,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'name', 'role', 'allowedShiftIds', 'preferredShiftIds',
-          'unavailableDays', 'maxWeeklyShifts', 'notes', 'sortOrder', 'active', 'createdAt', 'updatedAt'
+          'unavailableDays', 'maxWeeklyShifts', 'notes', 'sortOrder', 'active',
+          'contractType', 'contractStartDate', 'contractEndDate',
+          'holidayMunicipality', 'vacationBaseDays', 'holidayRestDays', 'extraVacationDays',
+          'createdAt', 'updatedAt'
         ])
         && data.ownerId == userId
         && isValidId(data.ownerId)
@@ -144,6 +147,13 @@ service cloud.firestore {
         && data.maxWeeklyShifts is int && data.maxWeeklyShifts >= 1 && data.maxWeeklyShifts <= 7
         && data.notes is string && data.notes.size() <= 400
         && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000))
+        && (!data.keys().hasAny(['contractType']) || data.contractType in ['fijo', 'fijo_discontinuo'])
+        && (!data.keys().hasAny(['contractStartDate']) || (data.contractStartDate is string && (data.contractStartDate == '' || (data.contractStartDate.size() == 10 && data.contractStartDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))))
+        && (!data.keys().hasAny(['contractEndDate']) || (data.contractEndDate is string && (data.contractEndDate == '' || (data.contractEndDate.size() == 10 && data.contractEndDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))))
+        && (!data.keys().hasAny(['holidayMunicipality']) || data.holidayMunicipality in ['marbella', 'malaga'])
+        && (!data.keys().hasAny(['vacationBaseDays']) || (data.vacationBaseDays is int && data.vacationBaseDays >= 0 && data.vacationBaseDays <= 60))
+        && (!data.keys().hasAny(['holidayRestDays']) || (data.holidayRestDays is int && data.holidayRestDays >= 0 && data.holidayRestDays <= 30))
+        && (!data.keys().hasAny(['extraVacationDays']) || ((data.extraVacationDays is int || data.extraVacationDays is float) && data.extraVacationDays >= -60 && data.extraVacationDays <= 60))
         && data.active is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -318,7 +328,10 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'role', 'allowedShiftIds', 'preferredShiftIds',
-            'unavailableDays', 'maxWeeklyShifts', 'notes', 'sortOrder', 'active', 'updatedAt'
+            'unavailableDays', 'maxWeeklyShifts', 'notes', 'sortOrder', 'active',
+            'contractType', 'contractStartDate', 'contractEndDate',
+            'holidayMunicipality', 'vacationBaseDays', 'holidayRestDays', 'extraVacationDays',
+            'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(memberId) && isOwner(userId);
       }
@@ -444,7 +457,10 @@ service cloud.firestore {
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'role', 'allowedShiftIds', 'preferredShiftIds',
-              'unavailableDays', 'maxWeeklyShifts', 'notes', 'sortOrder', 'active', 'updatedAt'
+              'unavailableDays', 'maxWeeklyShifts', 'notes', 'sortOrder', 'active',
+              'contractType', 'contractStartDate', 'contractEndDate',
+              'holidayMunicipality', 'vacationBaseDays', 'holidayRestDays', 'extraVacationDays',
+              'updatedAt'
             ]);
           allow delete: if isValidId(userId) && isValidId(teamId) && isValidId(memberId) && isOwner(userId);
         }

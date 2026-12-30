@@ -18,7 +18,9 @@ import {
 import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  ContractType,
   DayKey,
+  HolidayMunicipality,
   ScheduleEntry,
   ShiftTimeOverride,
   ShiftType,
@@ -28,7 +30,16 @@ import {
   UserProfile,
   WeeklySchedule,
 } from '../types';
-import { formatWeekLabel, sanitizeId, sortTeamMembers } from './weekUtils';
+import {
+  formatIsoDate,
+  formatWeekLabel,
+  getMondayOfDate,
+  getWeekIdFromMonday,
+  parseIsoDate,
+  sanitizeId,
+  sortTeamMembers,
+} from './weekUtils';
+import { expandIsoDateRange } from './malagaHolidays';
 import {
   buildSeedWeeksForTeam,
   GRAN_MELIA_BOARD_ID,
@@ -699,6 +710,36 @@ export async function fetchTeamMembers(
         typeof data.sortOrder === 'number' && Number.isFinite(data.sortOrder)
           ? clampInt(data.sortOrder, 0, 10000)
           : undefined;
+      const contractType: ContractType | undefined =
+        data.contractType === 'fijo' || data.contractType === 'fijo_discontinuo'
+          ? data.contractType
+          : undefined;
+      const contractStartDate =
+        typeof data.contractStartDate === 'string' &&
+        (data.contractStartDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(data.contractStartDate))
+          ? data.contractStartDate
+          : undefined;
+      const contractEndDate =
+        typeof data.contractEndDate === 'string' &&
+        (data.contractEndDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(data.contractEndDate))
+          ? data.contractEndDate
+          : undefined;
+      const holidayMunicipality: HolidayMunicipality | undefined =
+        data.holidayMunicipality === 'marbella' || data.holidayMunicipality === 'malaga'
+          ? data.holidayMunicipality
+          : undefined;
+      const vacationBaseDays =
+        typeof data.vacationBaseDays === 'number' && Number.isFinite(data.vacationBaseDays)
+          ? clampInt(data.vacationBaseDays, 0, 60)
+          : undefined;
+      const holidayRestDays =
+        typeof data.holidayRestDays === 'number' && Number.isFinite(data.holidayRestDays)
+          ? clampInt(data.holidayRestDays, 0, 30)
+          : undefined;
+      const extraVacationDays =
+        typeof data.extraVacationDays === 'number' && Number.isFinite(data.extraVacationDays)
+          ? Math.max(-60, Math.min(60, Math.round(data.extraVacationDays * 10) / 10))
+          : undefined;
       return {
         id: d.id,
         ownerId: String(data.ownerId),
@@ -716,6 +757,13 @@ export async function fetchTeamMembers(
         maxWeeklyShifts: Number(data.maxWeeklyShifts ?? 5),
         notes: String(data.notes ?? ''),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
+        ...(contractType !== undefined ? { contractType } : {}),
+        ...(contractStartDate !== undefined ? { contractStartDate } : {}),
+        ...(contractEndDate !== undefined ? { contractEndDate } : {}),
+        ...(holidayMunicipality !== undefined ? { holidayMunicipality } : {}),
+        ...(vacationBaseDays !== undefined ? { vacationBaseDays } : {}),
+        ...(holidayRestDays !== undefined ? { holidayRestDays } : {}),
+        ...(extraVacationDays !== undefined ? { extraVacationDays } : {}),
         active: Boolean(data.active),
       };
     });
@@ -738,6 +786,39 @@ export async function saveTeamMember(
     typeof member.sortOrder === 'number' && Number.isFinite(member.sortOrder);
   const cleanSortOrder = hasSortOrder ? clampInt(member.sortOrder as number, 0, 10000) : undefined;
 
+  const contractType: ContractType | undefined =
+    member.contractType === 'fijo' || member.contractType === 'fijo_discontinuo'
+      ? member.contractType
+      : undefined;
+  const contractStartDate =
+    typeof member.contractStartDate === 'string'
+      ? member.contractStartDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(member.contractStartDate)
+        ? member.contractStartDate
+        : ''
+      : undefined;
+  const contractEndDate =
+    typeof member.contractEndDate === 'string'
+      ? member.contractEndDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(member.contractEndDate)
+        ? member.contractEndDate
+        : ''
+      : undefined;
+  const holidayMunicipality: HolidayMunicipality | undefined =
+    member.holidayMunicipality === 'marbella' || member.holidayMunicipality === 'malaga'
+      ? member.holidayMunicipality
+      : undefined;
+  const vacationBaseDays =
+    typeof member.vacationBaseDays === 'number' && Number.isFinite(member.vacationBaseDays)
+      ? clampInt(member.vacationBaseDays, 0, 60)
+      : undefined;
+  const holidayRestDays =
+    typeof member.holidayRestDays === 'number' && Number.isFinite(member.holidayRestDays)
+      ? clampInt(member.holidayRestDays, 0, 30)
+      : undefined;
+  const extraVacationDays =
+    typeof member.extraVacationDays === 'number' && Number.isFinite(member.extraVacationDays)
+      ? Math.max(-60, Math.min(60, Math.round(member.extraVacationDays * 10) / 10))
+      : undefined;
+
   const payload = {
     name: (member.name.trim() || 'Trabajador').slice(0, 80),
     role: member.role.trim().slice(0, 60),
@@ -747,6 +828,13 @@ export async function saveTeamMember(
     maxWeeklyShifts: clampInt(member.maxWeeklyShifts, 1, 7),
     notes: member.notes.trim().slice(0, 400),
     ...(cleanSortOrder !== undefined ? { sortOrder: cleanSortOrder } : {}),
+    ...(contractType !== undefined ? { contractType } : {}),
+    ...(contractStartDate !== undefined ? { contractStartDate } : {}),
+    ...(contractEndDate !== undefined ? { contractEndDate } : {}),
+    ...(holidayMunicipality !== undefined ? { holidayMunicipality } : {}),
+    ...(vacationBaseDays !== undefined ? { vacationBaseDays } : {}),
+    ...(holidayRestDays !== undefined ? { holidayRestDays } : {}),
+    ...(extraVacationDays !== undefined ? { extraVacationDays } : {}),
     active: Boolean(member.active),
   };
 
@@ -1958,4 +2046,246 @@ export async function replaceWorkspaceWithGranMeliaSeed(
     handleFirestoreError(error, OperationType.WRITE, rootPath);
   }
 }
+
+function groupDatesByWeek(dates: string[]): Map<string, { weekStart: string; dayIndices: number[] }> {
+  const byWeek = new Map<string, { weekStart: string; dayIndices: number[] }>();
+  for (const iso of dates) {
+    const parsed = parseIsoDate(iso);
+    const monday = getMondayOfDate(parsed);
+    const weekStart = formatIsoDate(monday);
+    const weekId = getWeekIdFromMonday(weekStart);
+    const jsDay = parsed.getDay();
+    const dayIndex = jsDay === 0 ? 6 : jsDay - 1;
+    let bucket = byWeek.get(weekId);
+    if (!bucket) {
+      bucket = { weekStart, dayIndices: [] };
+      byWeek.set(weekId, bucket);
+    }
+    if (!bucket.dayIndices.includes(dayIndex)) {
+      bucket.dayIndices.push(dayIndex);
+    }
+  }
+  return byWeek;
+}
+
+export async function applyDateRangeEntries(
+  uid: string,
+  params: {
+    teamId?: string;
+    member: Pick<TeamMember, 'id' | 'name'>;
+    shiftTypeId: string;
+    startDate: string;
+    endDate: string;
+    replaceExisting?: boolean;
+    note?: string;
+  }
+): Promise<{
+  updatedSchedules: WeeklySchedule[];
+  updatedEntriesByWeekId: Record<string, ScheduleEntry[]>;
+  appliedCount: number;
+  skippedCount: number;
+}> {
+  const teamId = params.teamId || DEFAULT_TEAM_ID;
+  const safeShiftId = sanitizeId(params.shiftTypeId);
+  const safeMemberId = sanitizeId(params.member.id);
+  const safeMemberName = (params.member.name.trim() || 'Trabajador').slice(0, 80);
+  const safeNote = (params.note || '').trim().slice(0, 160);
+  const replaceExisting = params.replaceExisting !== false;
+
+  const dates = expandIsoDateRange(params.startDate, params.endDate, 120);
+  if (dates.length === 0) {
+    return { updatedSchedules: [], updatedEntriesByWeekId: {}, appliedCount: 0, skippedCount: 0 };
+  }
+
+  const byWeek = groupDatesByWeek(dates);
+  const ops: Array<
+    | { type: 'set'; ref: DocumentReference<DocumentData>; data: DocumentData }
+    | { type: 'delete'; ref: DocumentReference<DocumentData> }
+  > = [];
+
+  const updatedSchedules: WeeklySchedule[] = [];
+  const updatedEntriesByWeekId: Record<string, ScheduleEntry[]> = {};
+  let appliedCount = 0;
+  let skippedCount = 0;
+
+  try {
+    for (const [weekId, info] of byWeek.entries()) {
+      const safeWeekId = sanitizeId(weekId);
+      const scheduleRef = teamSubDoc(uid, teamId, 'weeklySchedules', safeWeekId);
+      const schedSnap = await getDoc(scheduleRef);
+      if (!schedSnap.exists()) {
+        const label = formatWeekLabel(info.weekStart).slice(0, 80);
+        ops.push({
+          type: 'set',
+          ref: scheduleRef,
+          data: {
+            ownerId: uid,
+            weekStart: info.weekStart,
+            label,
+            instructions: '',
+            summary: 'Semana creada al marcar vacaciones/ausencias.',
+            status: 'draft',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        });
+        updatedSchedules.push({
+          id: safeWeekId,
+          ownerId: uid,
+          weekStart: info.weekStart,
+          label,
+          instructions: '',
+          summary: 'Semana creada al marcar vacaciones/ausencias.',
+          status: 'draft',
+        });
+      }
+
+      const entriesCol = entriesCollection(uid, teamId, safeWeekId);
+      const existingSnap = await getDocs(
+        query(entriesCol, where('ownerId', '==', uid), limit(400))
+      );
+      const existingEntries: ScheduleEntry[] = existingSnap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId),
+          weekId: safeWeekId,
+          dayIndex: Number(data.dayIndex),
+          shiftTypeId: String(data.shiftTypeId),
+          memberId: String(data.memberId),
+          memberName: String(data.memberName),
+          note: String(data.note ?? ''),
+        };
+      });
+
+      const targetDaySet = new Set(info.dayIndices);
+      const keptEntries: ScheduleEntry[] = [];
+      const occupiedDays = new Set<number>();
+
+      for (const entry of existingEntries) {
+        if (entry.memberId === safeMemberId && targetDaySet.has(entry.dayIndex)) {
+          if (replaceExisting) {
+            ops.push({ type: 'delete', ref: entryDocRef(uid, teamId, safeWeekId, entry.id) });
+          } else {
+            occupiedDays.add(entry.dayIndex);
+            keptEntries.push(entry);
+          }
+        } else {
+          keptEntries.push(entry);
+        }
+      }
+
+      for (const dayIndex of info.dayIndices) {
+        if (!replaceExisting && occupiedDays.has(dayIndex)) {
+          skippedCount += 1;
+          continue;
+        }
+        const entryId = sanitizeId(
+          `rng_${safeMemberId.slice(0, 20)}_${safeWeekId}_${dayIndex}_${Date.now().toString(36).slice(-4)}`
+        );
+        const entryPayload = {
+          ownerId: uid,
+          weekId: safeWeekId,
+          dayIndex: clampInt(dayIndex, 0, 6),
+          shiftTypeId: safeShiftId,
+          memberId: safeMemberId,
+          memberName: safeMemberName,
+          note: safeNote,
+        };
+        ops.push({
+          type: 'set',
+          ref: entryDocRef(uid, teamId, safeWeekId, entryId),
+          data: {
+            ...entryPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        });
+        keptEntries.push({ id: entryId, ...entryPayload });
+        appliedCount += 1;
+      }
+
+      updatedEntriesByWeekId[safeWeekId] = keptEntries;
+    }
+
+    await commitBatchedOps(ops);
+    return { updatedSchedules, updatedEntriesByWeekId, appliedCount, skippedCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/teams/${teamId}/weeklySchedules`);
+  }
+}
+
+export async function clearDateRangeEntriesForMember(
+  uid: string,
+  params: {
+    teamId?: string;
+    memberId: string;
+    startDate: string;
+    endDate: string;
+    shiftTypeIdFilter?: string;
+  }
+): Promise<{
+  updatedEntriesByWeekId: Record<string, ScheduleEntry[]>;
+  deletedCount: number;
+}> {
+  const teamId = params.teamId || DEFAULT_TEAM_ID;
+  const safeMemberId = sanitizeId(params.memberId);
+  const safeShiftFilter = params.shiftTypeIdFilter ? sanitizeId(params.shiftTypeIdFilter) : undefined;
+
+  const dates = expandIsoDateRange(params.startDate, params.endDate, 120);
+  if (dates.length === 0) {
+    return { updatedEntriesByWeekId: {}, deletedCount: 0 };
+  }
+
+  const byWeek = groupDatesByWeek(dates);
+  const ops: Array<{ type: 'delete'; ref: DocumentReference<DocumentData> }> = [];
+  const updatedEntriesByWeekId: Record<string, ScheduleEntry[]> = {};
+  let deletedCount = 0;
+
+  try {
+    for (const [weekId, info] of byWeek.entries()) {
+      const safeWeekId = sanitizeId(weekId);
+      const scheduleRef = teamSubDoc(uid, teamId, 'weeklySchedules', safeWeekId);
+      const schedSnap = await getDoc(scheduleRef);
+      if (!schedSnap.exists()) continue;
+
+      const entriesCol = entriesCollection(uid, teamId, safeWeekId);
+      const existingSnap = await getDocs(
+        query(entriesCol, where('ownerId', '==', uid), limit(400))
+      );
+      const targetDaySet = new Set(info.dayIndices);
+      const keptEntries: ScheduleEntry[] = [];
+
+      for (const d of existingSnap.docs) {
+        const data = d.data();
+        const entry: ScheduleEntry = {
+          id: d.id,
+          ownerId: String(data.ownerId),
+          weekId: safeWeekId,
+          dayIndex: Number(data.dayIndex),
+          shiftTypeId: String(data.shiftTypeId),
+          memberId: String(data.memberId),
+          memberName: String(data.memberName),
+          note: String(data.note ?? ''),
+        };
+        const matchesMember = entry.memberId === safeMemberId && targetDaySet.has(entry.dayIndex);
+        const matchesShift = !safeShiftFilter || entry.shiftTypeId === safeShiftFilter;
+        if (matchesMember && matchesShift) {
+          ops.push({ type: 'delete', ref: entryDocRef(uid, teamId, safeWeekId, entry.id) });
+          deletedCount += 1;
+        } else {
+          keptEntries.push(entry);
+        }
+      }
+
+      updatedEntriesByWeekId[safeWeekId] = keptEntries;
+    }
+
+    await commitBatchedOps(ops);
+    return { updatedEntriesByWeekId, deletedCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}/teams/${teamId}/weeklySchedules`);
+  }
+}
+
 

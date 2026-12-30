@@ -1,6 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, Copy, Moon, User, X } from 'lucide-react';
-import { ScheduleEntry, ShiftType, TeamMember, WeeklySchedule } from '../types';
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarRange,
+  Check,
+  CheckCircle2,
+  Copy,
+  Moon,
+  Palmtree,
+  User,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  HolidayMunicipality,
+  ScheduleEntry,
+  ShiftType,
+  TeamMember,
+  WeeklySchedule,
+} from '../types';
 import {
   applyShiftOverrides,
   computeShiftDurationHours,
@@ -12,6 +30,11 @@ import {
   MonthWeekRow,
   sortTeamMembers,
 } from '../lib/weekUtils';
+import {
+  calculateMalagaVacationBalance,
+  formatDaysEs,
+  formatShortHolidayDate,
+} from '../lib/malagaHolidays';
 
 type StatsPeriod = 'semana' | 'mes' | 'anio' | 'todo';
 
@@ -30,6 +53,7 @@ interface PersonStatsModalProps {
   cachedEntriesByWeekId: Record<string, ScheduleEntry[]>;
   onLoadWeeks: (weekIds: string[]) => Promise<Record<string, ScheduleEntry[]>>;
   onOpenShiftsTab?: () => void;
+  onAssignVacationRange?: (member: TeamMember) => void;
   onClose: () => void;
 }
 
@@ -63,6 +87,7 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
   cachedEntriesByWeekId,
   onLoadWeeks,
   onOpenShiftsTab,
+  onAssignVacationRange,
   onClose,
 }) => {
   const [selectedMemberId, setSelectedMemberId] = useState<string>(initialMemberId);
@@ -73,6 +98,9 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
     [activeWeekId]: activeWeekEntries,
   }));
   const [copied, setCopied] = useState(false);
+  const [municipalityOverride, setMunicipalityOverride] = useState<HolidayMunicipality | null>(
+    null
+  );
 
   const selectedYear = useMemo(() => {
     const firstIso = monthRows[0]?.dates.find((d) => d.inMonth)?.iso || activeWeekStart;
@@ -87,30 +115,35 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
     }));
   }, [cachedEntriesByWeekId, activeWeekId, activeWeekEntries]);
 
+  const yearWeekIds = useMemo(() => {
+    const yStr = String(selectedYear);
+    const ids = schedules
+      .filter((s) => {
+        const dates = getWeekDates(s.weekStart);
+        return dates.some((d) => d.iso.startsWith(yStr));
+      })
+      .map((s) => s.id);
+    if (
+      !ids.includes(activeWeekId) &&
+      getWeekDates(activeWeekStart).some((d) => d.iso.startsWith(yStr))
+    ) {
+      ids.push(activeWeekId);
+    }
+    return ids;
+  }, [schedules, activeWeekId, activeWeekStart, selectedYear]);
+
   const weekIdsForPeriod = useMemo(() => {
     if (period === 'semana') return [activeWeekId];
     if (period === 'mes') return monthRows.map((r) => r.weekId);
-    if (period === 'anio') {
-      const yStr = String(selectedYear);
-      const ids = schedules
-        .filter((s) => {
-          const dates = getWeekDates(s.weekStart);
-          return dates.some((d) => d.iso.startsWith(yStr));
-        })
-        .map((s) => s.id);
-      if (!ids.includes(activeWeekId) && getWeekDates(activeWeekStart).some((d) => d.iso.startsWith(yStr))) {
-        ids.push(activeWeekId);
-      }
-      return ids;
-    }
+    if (period === 'anio') return yearWeekIds;
     const allIds = schedules.map((s) => s.id);
     if (!allIds.includes(activeWeekId)) allIds.push(activeWeekId);
     return allIds;
-  }, [period, activeWeekId, activeWeekStart, monthRows, schedules, selectedYear]);
+  }, [period, activeWeekId, monthRows, schedules, yearWeekIds]);
 
   useEffect(() => {
-    if (period === 'semana') return;
-    const missing = weekIdsForPeriod.filter((wId) => localCache[wId] === undefined);
+    const targetIds = Array.from(new Set([...yearWeekIds, ...weekIdsForPeriod]));
+    const missing = targetIds.filter((wId) => localCache[wId] === undefined);
     if (missing.length === 0) return;
 
     let cancelled = false;
@@ -126,7 +159,7 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [period, weekIdsForPeriod, localCache, onLoadWeeks]);
+  }, [yearWeekIds, weekIdsForPeriod, localCache, onLoadWeeks]);
 
   const sortedMembers = useMemo(() => sortTeamMembers(members), [members]);
 
@@ -313,6 +346,59 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
     selectedYear,
   ]);
 
+  const vacationBalance = useMemo(() => {
+    if (!selectedMember) return null;
+    const dayShiftsByIso = new Map<string, ShiftType[]>();
+    const yStr = String(selectedYear);
+
+    for (const wId of yearWeekIds) {
+      const sched = scheduleByWeekId.get(wId);
+      const wStart =
+        wId === activeWeekId
+          ? activeWeekStart
+          : sched?.weekStart || monthRowByWeekId.get(wId)?.weekStart;
+      if (!wStart) continue;
+
+      const weekDates = getWeekDates(wStart);
+      const weekEntries = wId === activeWeekId ? activeWeekEntries : localCache[wId] ?? [];
+      const effShifts = applyShiftOverrides(shiftTypes, sched?.shiftOverrides);
+      const effMap = new Map(effShifts.map((s) => [s.id, s]));
+
+      for (const entry of weekEntries) {
+        if (entry.memberId !== selectedMember.id) continue;
+        const dayInfo = weekDates[entry.dayIndex];
+        if (!dayInfo || !dayInfo.iso.startsWith(yStr)) continue;
+        const sh = effMap.get(entry.shiftTypeId);
+        if (!sh) continue;
+        const list = dayShiftsByIso.get(dayInfo.iso) ?? [];
+        list.push(sh);
+        dayShiftsByIso.set(dayInfo.iso, list);
+      }
+    }
+
+    return calculateMalagaVacationBalance({
+      year: selectedYear,
+      member: selectedMember,
+      dayShiftsByIso,
+      municipalityOverride: municipalityOverride ?? undefined,
+    });
+  }, [
+    selectedMember,
+    selectedYear,
+    yearWeekIds,
+    scheduleByWeekId,
+    activeWeekId,
+    activeWeekStart,
+    monthRowByWeekId,
+    activeWeekEntries,
+    localCache,
+    shiftTypes,
+    municipalityOverride,
+  ]);
+
+  const effectiveMunicipality: HolidayMunicipality =
+    municipalityOverride ?? selectedMember?.holidayMunicipality ?? 'marbella';
+
   const periodSubtitle =
     period === 'semana'
       ? `Semana ${activeWeekLabel}`
@@ -324,12 +410,40 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
 
   const handleCopySummary = async () => {
     if (!selectedMember) return;
+    const vacLines = vacationBalance
+      ? vacationBalance.contractType === 'fijo_discontinuo'
+        ? [
+            '',
+            `Vacaciones ${vacationBalance.year} · Contrato Fijo discontinuo (${vacationBalance.municipality === 'malaga' ? 'Málaga' : 'Marbella'}):`,
+            `  · Vacaciones generadas (2/mes): ${formatDaysEs(vacationBalance.vacationBaseEarned)} (${formatDaysEs(vacationBalance.monthsAccrued)} meses trabajados)`,
+            `  · Festivos en alta: ${vacationBalance.paidHolidaysCount} (pagados en nómina · 0 días en vacaciones)`,
+            ...(vacationBalance.holidaysLostBySickLeave > 0
+              ? [`  · Festivos en baja médica (IT): ${vacationBalance.holidaysLostBySickLeave} (descontados)`]
+              : []),
+            `  · Total correspondiente: ${formatDaysEs(vacationBalance.totalEntitledDays)} días`,
+            `  · Disfrutados (V): ${vacationBalance.takenVacationDays}`,
+            `  · SALDO RESTANTE: ${formatDaysEs(vacationBalance.remainingDays)} días`,
+          ]
+        : [
+            '',
+            `Vacaciones ${vacationBalance.year} · Contrato Fijo (${vacationBalance.municipality === 'malaga' ? 'Málaga' : 'Marbella'}):`,
+            `  · Base devengada (2,5/mes): ${formatDaysEs(vacationBalance.vacationBaseEarned)}/${formatDaysEs(vacationBalance.vacationBaseConfig)}`,
+            `  · Festivos activos: ${vacationBalance.holidaysEarned}/${vacationBalance.holidaysTotal} (${vacationBalance.holidaysLostBySickLeave} en baja IT)`,
+            `  · Extra 0,4/festivo: ${formatDaysEs(vacationBalance.holidayRestEarned)}${
+              vacationBalance.holidayRestRoundedToFull ? ` (${formatDaysEs(vacationBalance.holidayRestRaw)} redondeado a 6)` : ''
+            }`,
+            `  · Total correspondiente: ${formatDaysEs(vacationBalance.totalEntitledDays)} días`,
+            `  · Disfrutados (V + F): ${vacationBalance.takenTotalDays} (V: ${vacationBalance.takenVacationDays}, F: ${vacationBalance.takenHolidayDays})`,
+            `  · SALDO RESTANTE: ${formatDaysEs(vacationBalance.remainingDays)} días`,
+          ]
+      : [];
     const lines = [
       `${selectedMember.name} · ${teamName} (${periodSubtitle})`,
       `- Turnos trabajados: ${computed.workCount} (${formatHoursLabel(computed.workHours)})`,
       `- Horas nocturnas: ${formatHoursLabel(computed.nightHours)}`,
       `- Días libres y festivos: ${computed.offAndHolidayCount}`,
       `- Vacaciones / bajas / permisos: ${computed.leaveAndSickCount}`,
+      ...vacLines,
       '',
       'Desglose:',
       ...computed.buckets
@@ -420,6 +534,19 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
                 </span>
               );
             })()}
+            {selectedMember && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                  selectedMember.contractType === 'fijo_discontinuo'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                }`}
+              >
+                {selectedMember.contractType === 'fijo_discontinuo'
+                  ? 'Fijo discontinuo'
+                  : 'Fijo'}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs">
@@ -479,6 +606,288 @@ export const PersonStatsModal: React.FC<PersonStatsModalProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Málaga Hospitality Convention Vacation Balance */}
+              {vacationBalance && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/45 p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-emerald-950">
+                        <Palmtree className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Vacaciones reales {vacationBalance.year} · Convenio Hostelería Málaga
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                            vacationBalance.contractType === 'fijo_discontinuo'
+                              ? 'bg-amber-100 border-amber-300 text-amber-900'
+                              : 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                          }`}
+                        >
+                          {vacationBalance.contractType === 'fijo_discontinuo'
+                            ? 'Fijo discontinuo'
+                            : 'Fijo'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-emerald-900/80">
+                        Periodo activo: {formatShortHolidayDate(vacationBalance.effectiveStart)} –{' '}
+                        {formatShortHolidayDate(vacationBalance.effectiveEnd)} ·{' '}
+                        {formatDaysEs(vacationBalance.monthsAccrued)} meses ({vacationBalance.accruedDays}/{vacationBalance.totalYearDays} d. devengo)
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-emerald-200 bg-white p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setMunicipalityOverride('marbella')}
+                          className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                            effectiveMunicipality === 'marbella'
+                              ? 'bg-emerald-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Marbella
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMunicipalityOverride('malaga')}
+                          className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                            effectiveMunicipality === 'malaga'
+                              ? 'bg-emerald-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Málaga
+                        </button>
+                      </div>
+
+                      {onAssignVacationRange && (
+                        <button
+                          type="button"
+                          onClick={() => onAssignVacationRange(selectedMember)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <CalendarRange className="w-3.5 h-3.5" />
+                          <span>Marcar vacaciones de {selectedMember.name.split(' ')[0]}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+                    <div className="md:col-span-3 rounded-lg bg-white border border-emerald-200 px-3.5 py-2.5 flex flex-col justify-center">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
+                        Saldo restante
+                      </span>
+                      <div className="flex items-baseline gap-1.5 mt-0.5">
+                        <span
+                          className={`text-3xl font-bold font-mono-tabular ${
+                            vacationBalance.remainingDays < 0 ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {formatDaysEs(vacationBalance.remainingDays)}
+                        </span>
+                        <span className="text-xs text-slate-500">días</span>
+                      </div>
+                      <span className="text-[10.5px] text-slate-500 mt-0.5 font-mono-tabular">
+                        {formatDaysEs(vacationBalance.totalEntitledDays)} corresp. − {formatDaysEs(vacationBalance.takenTotalDays)} disfr.
+                      </span>
+                    </div>
+
+                    {vacationBalance.contractType === 'fijo_discontinuo' ? (
+                      <div className="md:col-span-9 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Vacaciones (2/mes)</div>
+                          <div className="text-base font-bold text-slate-900 font-mono-tabular mt-0.5">
+                            {formatDaysEs(vacationBalance.vacationBaseEarned)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {formatDaysEs(vacationBalance.monthsAccrued)} meses × 2
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2">
+                          <div className="text-[10.5px] text-amber-900 font-medium">Festivos pagados</div>
+                          <div className="text-base font-bold text-amber-900 font-mono-tabular mt-0.5">
+                            {vacationBalance.paidHolidaysCount}
+                            <span className="text-[10px] font-medium text-amber-700 ml-1">en nómina</span>
+                          </div>
+                          <div className="text-[10px] text-amber-800/80">Suman 0 d. aquí</div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Extra 0,4/festivo</div>
+                          <div className="text-base font-bold text-slate-400 font-mono-tabular mt-0.5">
+                            0
+                          </div>
+                          <div className="text-[10px] text-slate-400">No aplica</div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Disfrutados (V)</div>
+                          <div className="text-base font-bold text-slate-900 font-mono-tabular mt-0.5">
+                            {vacationBalance.takenVacationDays}
+                          </div>
+                          {vacationBalance.takenHolidayDays > 0 && (
+                            <div className="text-[10px] text-slate-400">
+                              +{vacationBalance.takenHolidayDays}F informativo
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="md:col-span-9 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Base (2,5/mes)</div>
+                          <div className="text-base font-bold text-slate-900 font-mono-tabular mt-0.5">
+                            {formatDaysEs(vacationBalance.vacationBaseEarned)}
+                            <span className="text-xs font-normal text-slate-400">
+                              /{formatDaysEs(vacationBalance.vacationBaseConfig)}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {formatDaysEs(vacationBalance.monthsAccrued)} meses × 2,5
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Festivos en alta</div>
+                          <div className="text-base font-bold text-slate-900 font-mono-tabular mt-0.5">
+                            {vacationBalance.holidaysEarned}
+                            <span className="text-xs font-normal text-slate-400">
+                              /{vacationBalance.holidaysTotal}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Total fest.: {formatDaysEs(vacationBalance.holidaysAndRestTotal)} d.
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Extra 0,4/festivo</div>
+                          <div className="text-base font-bold text-slate-900 font-mono-tabular mt-0.5">
+                            {formatDaysEs(vacationBalance.holidayRestEarned)}
+                            <span className="text-xs font-normal text-slate-400">
+                              /{vacationBalance.holidayRestConfig}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono-tabular">
+                            {vacationBalance.holidayRestRoundedToFull
+                              ? `${vacationBalance.holidaysEarned}×0,4 = ${formatDaysEs(vacationBalance.holidayRestRaw)} → 6`
+                              : `${vacationBalance.holidaysEarned}×0,4 = ${formatDaysEs(vacationBalance.holidayRestRaw)}`}
+                          </div>
+                        </div>
+                        <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                          <div className="text-[10.5px] text-slate-500">Disfrutados (V+F)</div>
+                          <div className="text-base font-bold text-slate-900 font-mono-tabular mt-0.5">
+                            {vacationBalance.takenTotalDays}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono-tabular">
+                            {vacationBalance.takenVacationDays}V · {vacationBalance.takenHolidayDays}F
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {(vacationBalance.extraAdjustment !== 0 ||
+                    vacationBalance.holidaysLost > 0 ||
+                    vacationBalance.holidaysLostBySickLeave > 0 ||
+                    vacationBalance.sickDaysCount > 0 ||
+                    vacationBalance.companyLeaveDaysCount > 0 ||
+                    vacationBalance.sfdDaysCount > 0) && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      {vacationBalance.extraAdjustment !== 0 && (
+                        <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-mono-tabular">
+                          Ajuste manual: {vacationBalance.extraAdjustment > 0 ? '+' : ''}
+                          {formatDaysEs(vacationBalance.extraAdjustment)}
+                        </span>
+                      )}
+                      {vacationBalance.holidaysLostBySickLeave > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-900 font-medium">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          {vacationBalance.holidaysLostBySickLeave}{' '}
+                          {vacationBalance.holidaysLostBySickLeave === 1
+                            ? 'festivo en baja médica (IT)'
+                            : 'festivos en baja médica (IT)'}{' '}
+                          — descontado{vacationBalance.contractType === 'fijo' ? ' (+0,4)' : ''}
+                        </span>
+                      )}
+                      {vacationBalance.holidaysLost > vacationBalance.holidaysLostBySickLeave && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-medium">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          {vacationBalance.holidaysLost - vacationBalance.holidaysLostBySickLeave} festivo(s) descontados por BE/SFD
+                        </span>
+                      )}
+                      {vacationBalance.sickDaysCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800">
+                          IT: {vacationBalance.sickDaysCount} d. (mantiene devengo de vacaciones base)
+                        </span>
+                      )}
+                      {vacationBalance.companyLeaveDaysCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-800">
+                          BE: {vacationBalance.companyLeaveDaysCount} d.
+                        </span>
+                      )}
+                      {vacationBalance.sfdDaysCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900">
+                          SFD: {vacationBalance.sfdDaysCount} d. (inactivo)
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <details className="group">
+                    <summary className="cursor-pointer text-[11px] font-semibold text-emerald-800 hover:underline select-none">
+                      Ver detalle de los {vacationBalance.holidaysTotal} festivos oficiales de{' '}
+                      {vacationBalance.year} ({effectiveMunicipality === 'malaga' ? 'Málaga capital' : 'Marbella'})
+                    </summary>
+                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                      {vacationBalance.holidayDetails.map((h) => {
+                        const isPaid = h.statusKind === 'paid_payroll';
+                        const isEarned = h.statusKind === 'earned_vac';
+                        return (
+                          <div
+                            key={h.date}
+                            className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                              isEarned
+                                ? 'bg-white border-emerald-200 text-slate-800'
+                                : isPaid
+                                ? 'bg-sky-50/70 border-sky-200 text-sky-950'
+                                : 'bg-amber-50/70 border-amber-200 text-amber-950'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {isEarned || isPaid ? (
+                                <CheckCircle2
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isPaid ? 'text-sky-600' : 'text-emerald-600'
+                                  }`}
+                                />
+                              ) : (
+                                <XCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              )}
+                              <span className="font-mono-tabular font-semibold shrink-0">
+                                {formatShortHolidayDate(h.date)}
+                              </span>
+                              <span className="truncate">{h.name}</span>
+                            </div>
+                            <span className="text-[10px] shrink-0 font-semibold opacity-85">
+                              {isEarned
+                                ? '+1 + 0,4'
+                                : isPaid
+                                ? 'Pagado (0 d.)'
+                                : h.statusKind === 'lost_it'
+                                ? 'Baja IT · 0 d.'
+                                : h.statusKind === 'lost_be'
+                                ? 'Baja BE · 0 d.'
+                                : h.statusKind === 'lost_sfd'
+                                ? 'SFD · 0 d.'
+                                : 'Fuera alta · 0 d.'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </details>
                 </div>
               )}
 

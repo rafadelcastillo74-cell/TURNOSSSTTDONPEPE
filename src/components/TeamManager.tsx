@@ -5,13 +5,14 @@ import {
   BarChart3,
   Check,
   GripVertical,
+  Palmtree,
   Pencil,
   Plus,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import { DayKey, ShiftType, TeamMember } from '../types';
+import { ContractType, DayKey, HolidayMunicipality, ShiftType, TeamMember } from '../types';
 import {
   COMMON_ROLE_SUGGESTIONS,
   DAYS_META,
@@ -29,6 +30,7 @@ interface TeamManagerProps {
   onReorderMembers?: (orderedIds: string[]) => Promise<void>;
   onDeleteMember: (memberId: string) => Promise<void>;
   onInspectMember?: (member: TeamMember) => void;
+  onAssignVacations?: (member: TeamMember) => void;
 }
 
 const EMPTY_FORM: Omit<TeamMember, 'ownerId'> = {
@@ -52,6 +54,7 @@ export const TeamManager: React.FC<TeamManagerProps> = ({
   onReorderMembers,
   onDeleteMember,
   onInspectMember,
+  onAssignVacations,
 }) => {
   const [editing, setEditing] = useState<Omit<TeamMember, 'ownerId'> | null>(null);
   const [isNew, setIsNew] = useState(true);
@@ -99,6 +102,11 @@ export const TeamManager: React.FC<TeamManagerProps> = ({
       id: `persona_${Date.now()}`,
       allowedShiftIds: workShifts.filter((s) => s.active).map((s) => s.id),
       sortOrder: Math.min(10000, maxSort + 1),
+      contractType: 'fijo',
+      holidayMunicipality: 'marbella',
+      vacationBaseDays: 30,
+      holidayRestDays: 6,
+      extraVacationDays: 0,
     });
   };
 
@@ -114,6 +122,13 @@ export const TeamManager: React.FC<TeamManagerProps> = ({
       maxWeeklyShifts: member.maxWeeklyShifts,
       notes: member.notes,
       ...(typeof member.sortOrder === 'number' ? { sortOrder: member.sortOrder } : {}),
+      contractType: member.contractType ?? 'fijo',
+      contractStartDate: member.contractStartDate ?? '',
+      contractEndDate: member.contractEndDate ?? '',
+      holidayMunicipality: member.holidayMunicipality ?? 'marbella',
+      vacationBaseDays: typeof member.vacationBaseDays === 'number' ? member.vacationBaseDays : 30,
+      holidayRestDays: typeof member.holidayRestDays === 'number' ? member.holidayRestDays : 6,
+      extraVacationDays: typeof member.extraVacationDays === 'number' ? member.extraVacationDays : 0,
       active: member.active,
     });
   };
@@ -440,6 +455,145 @@ export const TeamManager: React.FC<TeamManagerProps> = ({
             </label>
           </div>
 
+          {/* Convenio Hostelería Málaga / Vacaciones */}
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-950">
+                <Palmtree className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  {editing.contractType === 'fijo_discontinuo'
+                    ? 'Convenio y vacaciones (Fijo discontinuo · 2 días/mes · festivos pagados)'
+                    : 'Convenio y vacaciones (Fijo · 2,5/mes + festivos + 0,4 descanso)'}
+                </span>
+              </div>
+              <span className="text-[11px] text-emerald-800/80">
+                Solo visible para administración
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">Tipo de contrato</label>
+                <select
+                  value={editing.contractType ?? 'fijo'}
+                  onChange={(e) =>
+                    setEditing({ ...editing, contractType: e.target.value as ContractType })
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="fijo">Fijo</option>
+                  <option value="fijo_discontinuo">Fijo discontinuo</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">Festivos locales</label>
+                <select
+                  value={editing.holidayMunicipality ?? 'marbella'}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      holidayMunicipality: e.target.value as HolidayMunicipality,
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="marbella">Marbella (11 jun · 19 oct)</option>
+                  <option value="malaga">Málaga (19 ago · 8 sep)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">Alta desde (opcional)</label>
+                <input
+                  type="date"
+                  value={editing.contractStartDate ?? ''}
+                  onChange={(e) => setEditing({ ...editing, contractStartDate: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">Baja hasta (opcional)</label>
+                <input
+                  type="date"
+                  value={editing.contractEndDate ?? ''}
+                  onChange={(e) => setEditing({ ...editing, contractEndDate: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {editing.contractType === 'fijo_discontinuo' ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-950">
+                <span>
+                  <strong>Fijo discontinuo:</strong> genera exactamente <strong>2 días de vacaciones por mes trabajado</strong>. Los festivos en alta se pagan en nómina (<strong>0 días</strong> al contador de vacaciones y sin 0,4 de descanso).
+                </span>
+                <label className="flex items-center gap-2 shrink-0">
+                  <span className="font-medium text-slate-700">Ajuste (+/-)</span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    min={-60}
+                    max={60}
+                    value={editing.extraVacationDays ?? 0}
+                    onChange={(e) =>
+                      setEditing({ ...editing, extraVacationDays: Number(e.target.value) })
+                    }
+                    className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </label>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-3 max-w-lg">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Días base (2,5/mes)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={editing.vacationBaseDays ?? 30}
+                    onChange={(e) =>
+                      setEditing({ ...editing, vacationBaseDays: Number(e.target.value) })
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Extra festivos (0,4→6)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={editing.holidayRestDays ?? 6}
+                    onChange={(e) =>
+                      setEditing({ ...editing, holidayRestDays: Number(e.target.value) })
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">Ajuste (+/-)</label>
+                  <input
+                    type="number"
+                    step={0.5}
+                    min={-60}
+                    max={60}
+                    value={editing.extraVacationDays ?? 0}
+                    onChange={(e) =>
+                      setEditing({ ...editing, extraVacationDays: Number(e.target.value) })
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
             <button
               type="button"
@@ -633,7 +787,18 @@ export const TeamManager: React.FC<TeamManagerProps> = ({
                         </td>
                       )}
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">{m.name}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">{m.name}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
+                              m.contractType === 'fijo_discontinuo'
+                                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                            }`}
+                          >
+                            {m.contractType === 'fijo_discontinuo' ? 'Fijo discontinuo' : 'Fijo'}
+                          </span>
+                        </div>
                         <div className="text-[11px] text-slate-500">
                           {m.active ? 'Activo' : 'Inactivo'}
                         </div>
@@ -659,12 +824,23 @@ export const TeamManager: React.FC<TeamManagerProps> = ({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1">
+                          {onAssignVacations && (
+                            <button
+                              type="button"
+                              onClick={() => onAssignVacations(m)}
+                              className="px-2 py-1 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-medium flex items-center gap-1"
+                              title="Marcar vacaciones o ausencias por fechas"
+                            >
+                              <Palmtree className="w-3 h-3" />
+                              <span>Vacaciones</span>
+                            </button>
+                          )}
                           {onInspectMember && (
                             <button
                               type="button"
                               onClick={() => onInspectMember(m)}
                               className="px-2 py-1 rounded-lg text-indigo-700 bg-indigo-50 hover:bg-indigo-100 text-[11px] font-medium flex items-center gap-1 mr-1"
-                              title="Ver conteo de turnos y horas nocturnas"
+                              title="Ver conteo de turnos, horas nocturnas y vacaciones restantes"
                             >
                               <BarChart3 className="w-3 h-3" />
                               <span>Conteo</span>

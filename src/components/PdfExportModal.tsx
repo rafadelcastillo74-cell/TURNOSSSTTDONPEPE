@@ -4,6 +4,7 @@ import { ScheduleEntry, TeamGroup, TeamWorkspaceState } from '../types';
 import {
   generateWeeklySchedulePdf,
   PdfPaperFormat,
+  PdfScaleMode,
   WeekPdfPayload,
 } from '../lib/pdfExport';
 import { applyShiftOverrides } from '../lib/weekUtils';
@@ -21,6 +22,7 @@ interface PdfExportModalProps {
   onGenerateMonthPdf?: (params: {
     teamIds: string[];
     paperFormat: PdfPaperFormat;
+    scaleMode: PdfScaleMode;
     selectedShiftKeys: string[];
     includeLegend: boolean;
   }) => void | Promise<void>;
@@ -44,7 +46,8 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
   const [scope, setScope] = useState<'semana' | 'mes'>(
     initialScope === 'mes' && onGenerateMonthPdf ? 'mes' : 'semana'
   );
-  const [paperFormat, setPaperFormat] = useState<PdfPaperFormat>('a3');
+  const [paperFormat, setPaperFormat] = useState<PdfPaperFormat>('a4');
+  const [scaleMode, setScaleMode] = useState<PdfScaleMode>('auto');
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>(() =>
     initialSelectedTeamIds && initialSelectedTeamIds.length > 0
       ? initialSelectedTeamIds
@@ -149,6 +152,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
         await onGenerateMonthPdf({
           teamIds: selectedTeamIds,
           paperFormat,
+          scaleMode,
           selectedShiftKeys,
           includeLegend,
         });
@@ -208,6 +212,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
         includeWorkerSummary,
         includeNotes,
         paperFormat,
+        scaleMode,
       });
       onClose();
     } catch (err) {
@@ -241,7 +246,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                 Generar PDF para imprimir
               </h3>
               <p className="text-xs text-slate-500">
-                Elige exactamente qué incluir. Por defecto todo se ajusta automáticamente en una sola hoja A3 apaisada por equipo.
+                Todo lo que marques (todos los equipos, semanas o el mes) se agranda o reduce automáticamente para salir siempre en 1 sola hoja A4.
               </p>
             </div>
           </div>
@@ -288,26 +293,12 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
           </div>
         )}
 
-        {/* Formato de papel: A3 por defecto */}
-        <div className="space-y-1.5">
+        {/* Formato de papel y ajuste en 1 hoja */}
+        <div className="space-y-2">
           <span className="text-xs font-semibold text-slate-800 block">
-            {stepFormat}. Tamaño de hoja
+            {stepFormat}. Tamaño de hoja y escala (siempre 1 sola página)
           </span>
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setPaperFormat('a3')}
-              className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors text-left ${
-                paperFormat === 'a3'
-                  ? 'bg-indigo-50 border-indigo-500 text-indigo-900 ring-1 ring-indigo-500/30'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white'
-              }`}
-            >
-              <div>A3 apaisado</div>
-              <div className="text-[10.5px] font-normal opacity-75">
-                Recomendado · cabe todo en 1 hoja
-              </div>
-            </button>
             <button
               type="button"
               onClick={() => setPaperFormat('a4')}
@@ -319,9 +310,46 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
             >
               <div>A4 apaisado</div>
               <div className="text-[10.5px] font-normal opacity-75">
-                Hoja estándar compacta
+                Recomendado · todo en 1 hoja A4
               </div>
             </button>
+            <button
+              type="button"
+              onClick={() => setPaperFormat('a3')}
+              className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors text-left ${
+                paperFormat === 'a3'
+                  ? 'bg-indigo-50 border-indigo-500 text-indigo-900 ring-1 ring-indigo-500/30'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white'
+              }`}
+            >
+              <div>A3 apaisado</div>
+              <div className="text-[10.5px] font-normal opacity-75">
+                Opcional · hoja grande
+              </div>
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+            {(
+              [
+                { id: 'auto', label: 'Automático', desc: 'Llenar 1 hoja' },
+                { id: 'compact', label: 'Compacto', desc: 'Más margen' },
+                { id: 'large', label: 'Grande', desc: 'Texto máximo' },
+              ] as Array<{ id: PdfScaleMode; label: string; desc: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setScaleMode(opt.id)}
+                className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+                  scaleMode === opt.id
+                    ? 'bg-indigo-600 border-indigo-600 text-white'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <div className="text-[11px] font-semibold leading-tight">{opt.label}</div>
+                <div className="text-[10px] opacity-80 leading-tight">{opt.desc}</div>
+              </button>
+            ))}
           </div>
         </div>
 

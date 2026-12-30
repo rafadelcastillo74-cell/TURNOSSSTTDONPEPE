@@ -26,11 +26,14 @@ import {
   X,
   Eye,
   Lock,
+  Palmtree,
   RotateCcw,
 } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
 import {
   addSingleEntry,
+  applyDateRangeEntries,
+  clearDateRangeEntriesForMember,
   clearMonthEntries,
   clearWeekEntries,
   createTeamGroup,
@@ -101,9 +104,10 @@ import { WeeklyHistory } from './components/WeeklyHistory';
 import { PdfExportModal } from './components/PdfExportModal';
 import { PersonStatsModal } from './components/PersonStatsModal';
 import { ConfirmClearScheduleModal } from './components/ConfirmClearScheduleModal';
+import { AssignDateRangeModal } from './components/AssignDateRangeModal';
 import { WeekShiftHoursBar } from './components/WeekShiftHoursBar';
 import { GeneratorPanel, PreviousWeekContext } from './components/GeneratorPanel';
-import { generateMonthlySchedulePdf, PdfPaperFormat } from './lib/pdfExport';
+import { generateMonthlySchedulePdf, PdfPaperFormat, PdfScaleMode } from './lib/pdfExport';
 
 function createEmptyWorkspace(team: TeamGroup): TeamWorkspaceState {
   return {
@@ -151,6 +155,10 @@ function TurnosWorkspace() {
   const [statsModalState, setStatsModalState] = useState<{
     teamId: string;
     memberId: string;
+  } | null>(null);
+  const [vacationModalState, setVacationModalState] = useState<{
+    teamId: string;
+    memberId?: string;
   } | null>(null);
   const [clearModalState, setClearModalState] = useState<{
     teamId: string;
@@ -1140,6 +1148,106 @@ function TurnosWorkspace() {
     setStatsModalState({ teamId, memberId: fallbackId });
   };
 
+  const handleOpenVacationModal = (teamId: string, memberId?: string) => {
+    if (!user || (workerMode && !isAdminUser)) return;
+    setVacationModalState({ teamId, memberId });
+  };
+
+  const handleApplyDateRange = async (params: {
+    teamId: string;
+    member: TeamMember;
+    shiftType: ShiftType;
+    startDate: string;
+    endDate: string;
+    replaceExisting: boolean;
+    note: string;
+  }) => {
+    if (!user) return;
+    const { teamId, member, shiftType, startDate, endDate, replaceExisting, note } = params;
+    const result = await applyDateRangeEntries(user.uid, {
+      teamId,
+      member,
+      shiftTypeId: shiftType.id,
+      startDate,
+      endDate,
+      replaceExisting,
+      note,
+    });
+
+    if (result.updatedSchedules.length > 0 || result.updatedEntriesByWeekId[activeWeekId]) {
+      updateTeamWorkspace(teamId, (ws) => {
+        const existingSchedIds = new Set(ws.schedules.map((s) => s.id));
+        const addedScheds = result.updatedSchedules.filter((s) => !existingSchedIds.has(s.id));
+        const nextSchedules =
+          addedScheds.length > 0
+            ? [...addedScheds, ...ws.schedules].sort((a, b) =>
+                b.weekStart.localeCompare(a.weekStart)
+              )
+            : ws.schedules;
+        return {
+          ...ws,
+          schedules: nextSchedules,
+          entries: result.updatedEntriesByWeekId[activeWeekId] ?? ws.entries,
+        };
+      });
+    }
+
+    setMonthEntriesByTeam((prev) => ({
+      ...prev,
+      [teamId]: {
+        ...(prev[teamId] ?? {}),
+        ...result.updatedEntriesByWeekId,
+      },
+    }));
+
+    queuePublicSync({ full: true });
+    setSeedBannerMsg(
+      `Marcados ${result.appliedCount} días como ${shiftType.name} (${shiftType.code}) para ${member.name}${
+        result.skippedCount > 0 ? ` (${result.skippedCount} respetados sin sobrescribir)` : ''
+      }.`
+    );
+    window.setTimeout(() => setSeedBannerMsg(null), 5000);
+  };
+
+  const handleClearDateRange = async (params: {
+    teamId: string;
+    member: TeamMember;
+    startDate: string;
+    endDate: string;
+  }) => {
+    if (!user) return;
+    const { teamId, member, startDate, endDate } = params;
+    const result = await clearDateRangeEntriesForMember(user.uid, {
+      teamId,
+      memberId: member.id,
+      startDate,
+      endDate,
+    });
+
+    if (result.updatedEntriesByWeekId[activeWeekId]) {
+      updateTeamWorkspace(teamId, (ws) => ({
+        ...ws,
+        entries: result.updatedEntriesByWeekId[activeWeekId],
+      }));
+    }
+
+    if (Object.keys(result.updatedEntriesByWeekId).length > 0) {
+      setMonthEntriesByTeam((prev) => ({
+        ...prev,
+        [teamId]: {
+          ...(prev[teamId] ?? {}),
+          ...result.updatedEntriesByWeekId,
+        },
+      }));
+    }
+
+    queuePublicSync({ full: true });
+    setSeedBannerMsg(
+      `Eliminadas ${result.deletedCount} marcas de ${member.name} en el rango seleccionado.`
+    );
+    window.setTimeout(() => setSeedBannerMsg(null), 5000);
+  };
+
   const handleDeleteEntryFromSpecificWeek = async (
     teamId: string,
     targetWeekId: string,
@@ -1182,11 +1290,13 @@ function TurnosWorkspace() {
   const handleGenerateMonthPdfFromModal = async ({
     teamIds,
     paperFormat,
+    scaleMode,
     selectedShiftKeys,
     includeLegend,
   }: {
     teamIds: string[];
     paperFormat: PdfPaperFormat;
+    scaleMode: PdfScaleMode;
     selectedShiftKeys: string[];
     includeLegend: boolean;
   }) => {
@@ -1232,7 +1342,7 @@ function TurnosWorkspace() {
       })
     );
 
-    generateMonthlySchedulePdf(pages, { paperFormat, includeLegend });
+    generateMonthlySchedulePdf(pages, { paperFormat, scaleMode, includeLegend });
   };
 
   const handleSaveWeekOverrides = async (
@@ -2424,6 +2534,15 @@ function TurnosWorkspace() {
 
                 <button
                   type="button"
+                  onClick={() => handleOpenVacationModal(activeTeamId)}
+                  className="px-3 py-1.5 text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-lg hover:bg-emerald-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Palmtree className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Marcar vacaciones</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => openPdfModal(calendarScope === 'mes' ? 'mes' : 'semana')}
                   className="px-3 py-1.5 text-xs font-medium border border-slate-300 bg-white text-slate-800 rounded-lg hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                 >
@@ -2868,6 +2987,15 @@ function TurnosWorkspace() {
 
                         <button
                           type="button"
+                          onClick={() => handleOpenVacationModal(team.id)}
+                          className="px-3 py-1.5 text-xs font-medium border border-emerald-200 bg-emerald-50 rounded-lg text-emerald-800 hover:bg-emerald-100 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <Palmtree className="w-3.5 h-3.5" />
+                          <span>Vacaciones</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => handleOpenMemberStats(team.id)}
                           className="px-3 py-1.5 text-xs font-medium border border-indigo-200 bg-indigo-50 rounded-lg text-indigo-800 hover:bg-indigo-100 flex items-center gap-1.5 whitespace-nowrap shrink-0"
                         >
@@ -3006,6 +3134,14 @@ function TurnosWorkspace() {
                   >
                     <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
                     <span>Conteo por persona</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenVacationModal(activeTeamId)}
+                    className="px-3 py-1.5 text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-lg hover:bg-emerald-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Palmtree className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Marcar vacaciones</span>
                   </button>
                   <button
                     type="button"
@@ -3240,6 +3376,9 @@ function TurnosWorkspace() {
               onInspectMember={(member) =>
                 activeTeam && handleOpenMemberStats(activeTeam.id, member.id)
               }
+              onAssignVacations={(member) =>
+                activeTeam && handleOpenVacationModal(activeTeam.id, member.id)
+              }
             />
           )}
 
@@ -3327,7 +3466,32 @@ function TurnosWorkspace() {
                     setActiveTab('turnos');
                   }
             }
+            onAssignVacationRange={
+              workerMode && !isAdminUser
+                ? undefined
+                : (member) => {
+                    const tId = statsModalState.teamId;
+                    setStatsModalState(null);
+                    handleOpenVacationModal(tId, member.id);
+                  }
+            }
             onClose={() => setStatsModalState(null)}
+          />
+        );
+      })()}
+      {vacationModalState && user && !(workerMode && !isAdminUser) && (() => {
+        const ws = workspacesByTeam[vacationModalState.teamId];
+        if (!ws) return null;
+        return (
+          <AssignDateRangeModal
+            teamName={ws.team.name}
+            members={ws.teamMembers}
+            shiftTypes={ws.shiftTypes}
+            initialMemberId={vacationModalState.memberId}
+            defaultStartDate={weekStart}
+            onApply={(p) => handleApplyDateRange({ teamId: vacationModalState.teamId, ...p })}
+            onClear={(p) => handleClearDateRange({ teamId: vacationModalState.teamId, ...p })}
+            onClose={() => setVacationModalState(null)}
           />
         );
       })()}

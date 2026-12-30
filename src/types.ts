@@ -26,6 +26,9 @@ export interface ShiftType {
   nightHours?: number;
 }
 
+export type ContractType = 'fijo' | 'fijo_discontinuo';
+export type HolidayMunicipality = 'marbella' | 'malaga';
+
 export interface TeamMember {
   id: string;
   ownerId: string;
@@ -38,6 +41,13 @@ export interface TeamMember {
   notes: string;
   sortOrder?: number;
   active: boolean;
+  contractType?: ContractType;
+  contractStartDate?: string;
+  contractEndDate?: string;
+  holidayMunicipality?: HolidayMunicipality;
+  vacationBaseDays?: number;
+  holidayRestDays?: number;
+  extraVacationDays?: number;
 }
 
 export type RotationMode =
